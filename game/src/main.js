@@ -336,8 +336,8 @@ function updateSunShadowAnchor() {
 function getCameraGoalPose(mode) {
   aircraft.group.updateMatrixWorld(true);
   if (mode === 'cockpit') {
-    const pos = new THREE.Vector3(0, 1.46, 0.66).applyMatrix4(aircraft.group.matrixWorld);
-    const look = new THREE.Vector3(0, 0.96, -18).applyMatrix4(aircraft.group.matrixWorld);
+    const pos = new THREE.Vector3(0, 1.52, 0.66).applyMatrix4(aircraft.group.matrixWorld);
+    const look = new THREE.Vector3(0, 1.03, -18).applyMatrix4(aircraft.group.matrixWorld);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
     return { pos, look, up, fov: state.boosting || state.boostTimer > 0 ? 68 : 62 };
   }
@@ -564,8 +564,8 @@ function applyShotPreset(shot) {
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
       fov: 62,
-      pos: new THREE.Vector3(0, 1.46, 0.66).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(0, 0.96, -18).applyMatrix4(aircraft.group.matrixWorld),
+      pos: new THREE.Vector3(0, 1.52, 0.66).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(0, 1.03, -18).applyMatrix4(aircraft.group.matrixWorld),
       rollUp: new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion),
     };
     return;

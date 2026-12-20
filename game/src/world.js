@@ -308,13 +308,20 @@ function buildFoliageCragsAndGrass(rng, cliffMat, woodMat) {
       const y = getTerrainHeight(x, z);
 
       if (y > -1.2 && y < 3.6) {
+        if (isl.plateau) {
+          const { u, v } = worldToRunwayLocal(x, z);
+          if (Math.abs(u) < 44 && v > 70) continue; // keep south approach glidepath clear of rocks
+        }
         rockSpots.push({ x, y: Math.max(-0.5, y - 0.6), z, sx: 2.8 + rng() * 4.5, sy: 1.8 + rng() * 3.0, sz: 2.4 + rng() * 4.0, rot: rng() * Math.PI * 2 });
         continue;
       }
       if (y < 3.4) continue;
       const n = getTerrainNormal(x, z);
       if (n.ny < 0.72) {
-        // Faceted angular cliff crag anchored into steep hillside slope!
+        if (isl.plateau) {
+          const { u, v } = worldToRunwayLocal(x, z);
+          if (Math.abs(u) < 44 && v > 70) continue; // keep south approach glidepath clear of crags
+        }
         rockSpots.push({ x, y: y - 1.2, z, sx: 4.5 + rng() * 5.8, sy: 4.0 + rng() * 5.2, sz: 4.2 + rng() * 5.0, rot: rng() * Math.PI * 2 });
         continue;
       }
@@ -332,12 +339,12 @@ function buildFoliageCragsAndGrass(rng, cliffMat, woodMat) {
     }
   }
 
-  // Hand-placed dramatic cliff crags framing Beacon Bluff headland edges (breaks smooth bowl silhouette!)
+  // Hand-placed dramatic cliff crags framing Beacon Bluff outer headland edges (keep RWY 35 approach corridor 100% clear!)
   const bluffCrags = [
-    [-72, 110, 12, 11, 10], [-88, 62, 14, 13, 11], [-92, -32, 15, 14, 12],
+    [-76, 110, 12, 11, 10], [-88, 62, 14, 13, 11], [-92, -32, 15, 14, 12],
     [82, 95, 13, 12, 11], [94, 18, 15, 13, 12], [78, -92, 14, 15, 12],
-    [-42, -125, 13, 12, 11], [24, -135, 14, 13, 10], [64, -122, 11, 11, 10],
-    [-64, 130, 11, 10, 9], [46, 132, 12, 10, 10], [-14, 145, 10, 9, 9],
+    [-48, -125, 13, 12, 11], [32, -135, 14, 13, 10], [64, -122, 11, 11, 10],
+    [-72, 132, 11, 10, 9], [58, 132, 12, 10, 10],
   ];
   for (const [u, v, sx, sy, sz] of bluffCrags) {
     const wp = runwayLocalToWorld(u, v);
