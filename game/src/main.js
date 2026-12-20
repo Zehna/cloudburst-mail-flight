@@ -645,11 +645,11 @@ function applyShotPreset(shot) {
       r.cleared = true;
       r.group.visible = false;
     });
-    const parkPos = runwayLocalToWorld(-4, 58);
+    const parkPos = runwayLocalToWorld(-4, 56);
     state.x = parkPos.x;
     state.y = RUNWAY.elevation + 2.15;
     state.z = parkPos.z;
-    state.yaw = RUNWAY.headingRad - 0.52;
+    state.yaw = RUNWAY.headingRad - 0.58;
     state.pitch = 0.04;
     state.roll = 0;
     state.speed = 0;
@@ -682,12 +682,14 @@ function applyShotPreset(shot) {
     };
     aircraft.update(state, timeSec, 'chase', true);
     aircraft.group.updateMatrixWorld(true);
-    const camPos = runwayLocalToWorld(-20, 82);
-    const lookPt = runwayLocalToWorld(26, -34);
+    // Hero 3/4 left-foreground framing: full Kestrel M-4 sits cleanly in the left half,
+    // volumetric lighthouse + coastal windmill + volcano behind, right half reserved for Flight Log!
+    const camPos = runwayLocalToWorld(-14, 78);
+    const lookPt = runwayLocalToWorld(32, 16);
     shotCamOverride = {
-      fov: 48,
-      pos: new THREE.Vector3(camPos.x, RUNWAY.elevation + 6.4, camPos.z),
-      look: new THREE.Vector3(lookPt.x, RUNWAY.elevation + 14.5, lookPt.z),
+      fov: 50,
+      pos: new THREE.Vector3(camPos.x, RUNWAY.elevation + 5.8, camPos.z),
+      look: new THREE.Vector3(lookPt.x, RUNWAY.elevation + 8.6, lookPt.z),
     };
     return;
   }

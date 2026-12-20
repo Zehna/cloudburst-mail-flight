@@ -503,7 +503,7 @@ export class FlightHUD {
 
   update(screen, state, sortie, rings, drops, cameraMode, muted, activeTarget, wpScreen, rwyThreshDistM, glideslopeDeg, fxState, timeSec) {
     this.el.titleLayer.classList.toggle('hidden', screen !== 'start');
-    this.el.playLayer.classList.toggle('hidden', screen === 'start');
+    this.el.playLayer.classList.toggle('hidden', screen !== 'play');
     this.el.reticle.classList.toggle('hidden', screen !== 'play');
     this.el.debriefLayer.classList.toggle('hidden', screen !== 'end');
 
