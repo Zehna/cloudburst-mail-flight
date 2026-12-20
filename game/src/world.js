@@ -29,7 +29,7 @@ import {
   buildLowClumpedGrassBatch,
   buildSailboatAsset,
   buildSeaplaneHangarAsset,
-  buildSharedPbrMaterials,
+  createSharedPbrMaterials,
   buildTerracedSeaArchAsset,
   buildTerracottaCottageAsset,
   buildWindBoostRingAsset,

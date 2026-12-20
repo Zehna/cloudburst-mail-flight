@@ -81,9 +81,15 @@ async function main() {
       const externalReqs = [];
 
       page.on('console', (msg) => {
-        if (msg.type() === 'error') consoleErrors.push(msg.text());
+        if (msg.type() === 'error') {
+          console.error(`  [console.error] ${msg.text()}`);
+          consoleErrors.push(msg.text());
+        }
       });
-      page.on('pageerror', (err) => consoleErrors.push(err.message));
+      page.on('pageerror', (err) => {
+        console.error(`  [pageerror] ${err.message}`);
+        consoleErrors.push(err.message);
+      });
       page.on('request', (req) => {
         const u = req.url();
         if (!u.startsWith(baseUrl) && !u.startsWith('data:') && !u.startsWith('blob:')) {
