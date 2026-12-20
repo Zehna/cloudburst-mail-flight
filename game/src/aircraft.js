@@ -238,9 +238,9 @@ export function createAircraft() {
   propGroup.add(blurDisc);
   root.add(propGroup);
 
-  // ── Biplane Airfoil Wings (Upper & Lower — slightly forward & high for panoramic open cockpit!) ──
-  const upperWing = new THREE.Mesh(createAirfoilGeometry(11.4, 1.82, 0.23), matWing);
-  upperWing.position.set(0, 2.08, -1.16);
+  // ── Biplane Airfoil Wings (Classic positive-stagger Waco/Stearman layout: upper wing forward of cockpit!) ──
+  const upperWing = new THREE.Mesh(createAirfoilGeometry(11.4, 1.76, 0.22), matWing);
+  upperWing.position.set(0, 2.16, -1.48);
   upperWing.castShadow = true;
   upperWing.receiveShadow = true;
   root.add(upperWing);
@@ -254,10 +254,10 @@ export function createAircraft() {
   // Animated ailerons on upper wing trailing edge
   const aileronGeom = new THREE.BoxGeometry(1.9, 0.08, 0.36);
   const leftAileron = new THREE.Mesh(aileronGeom, matVermilion);
-  leftAileron.position.set(-4.15, 2.08, -0.10);
+  leftAileron.position.set(-4.15, 2.16, -0.45);
   root.add(leftAileron);
   const rightAileron = new THREE.Mesh(aileronGeom, matVermilion);
-  rightAileron.position.set(4.15, 2.08, -0.10);
+  rightAileron.position.set(4.15, 2.16, -0.45);
   root.add(rightAileron);
 
   // Wingtip Navigation Lights (Red Port / Green Starboard)
@@ -265,38 +265,38 @@ export function createAircraft() {
     new THREE.SphereGeometry(0.11, 8, 8),
     new THREE.MeshBasicMaterial({ color: '#ff3b30' })
   );
-  portLight.position.set(-5.76, 2.14, -1.16);
+  portLight.position.set(-5.76, 2.22, -1.48);
   root.add(portLight);
   const stbdLight = new THREE.Mesh(
     new THREE.SphereGeometry(0.11, 8, 8),
     new THREE.MeshBasicMaterial({ color: '#38e86d' })
   );
-  stbdLight.position.set(5.76, 2.14, -1.16);
+  stbdLight.position.set(5.76, 2.22, -1.48);
   root.add(stbdLight);
 
   // Slim varnished-spruce airfoil interplane struts & outboard cabane struts
-  const airfoilStrutG = new THREE.CylinderGeometry(0.042, 0.042, 2.58, 8);
+  const airfoilStrutG = new THREE.CylinderGeometry(0.042, 0.042, 2.72, 8);
   airfoilStrutG.scale(0.55, 1.0, 1.45);
   const strutPositions = [
-    [-3.7, -1.35], [-3.7, -0.45],
-    [3.7, -1.35], [3.7, -0.45],
-    [-1.85, -1.18], [1.85, -1.18],
+    [-3.7, -1.52], [-3.7, -0.62],
+    [3.7, -1.52], [3.7, -0.62],
+    [-1.85, -1.32], [1.85, -1.32],
   ];
   for (const [sx, sz] of strutPositions) {
     const strut = new THREE.Mesh(airfoilStrutG, matWood);
-    strut.position.set(sx, 0.80, sz);
-    strut.rotation.x = -0.22;
+    strut.position.set(sx, 0.86, sz);
+    strut.rotation.x = -0.30;
     strut.castShadow = true;
     root.add(strut);
   }
   // Sleek outboard wooden cabane struts framing cockpit sides cleanly without blocking horizon
-  const cabaneGeom = new THREE.CylinderGeometry(0.026, 0.030, 1.44, 8);
-  cabaneGeom.scale(0.58, 1.0, 1.45);
-  for (const sx of [-0.92, 0.92]) {
-    for (const sz of [-1.42, -0.78]) {
+  const cabaneGeom = new THREE.CylinderGeometry(0.024, 0.028, 1.54, 8);
+  cabaneGeom.scale(0.55, 1.0, 1.40);
+  for (const sx of [-0.94, 0.94]) {
+    for (const sz of [-1.58, -0.94]) {
       const cStrut = new THREE.Mesh(cabaneGeom, matWood);
-      cStrut.position.set(sx, 1.38, sz);
-      cStrut.rotation.set(-0.22, 0, -sx * 0.28);
+      cStrut.position.set(sx, 1.44, sz);
+      cStrut.rotation.set(-0.30, 0, -sx * 0.28);
       root.add(cStrut);
     }
   }
@@ -408,27 +408,27 @@ export function createAircraft() {
   root.add(coaming);
 
   const windscreen = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.64, 0.70, 0.38, 20, 1, true, Math.PI * 0.64, Math.PI * 0.72),
+    new THREE.CylinderGeometry(0.62, 0.68, 0.34, 20, 1, true, Math.PI * 0.66, Math.PI * 0.68),
     matGlass
   );
-  windscreen.position.set(0, 1.45, -0.26);
-  windscreen.rotation.x = -0.30;
+  windscreen.position.set(0, 1.42, -0.24);
+  windscreen.rotation.x = -0.34;
   root.add(windscreen);
 
-  // Brass curved windscreen frame arch & thin side mullions
+  // Brass curved windscreen frame arch sitting cleanly right above the instrument coaming
   const arch = new THREE.Mesh(
-    new THREE.TorusGeometry(0.64, 0.016, 8, 24, Math.PI * 0.72),
+    new THREE.TorusGeometry(0.60, 0.015, 8, 24, Math.PI * 0.68),
     matBrass
   );
-  arch.position.set(0, 1.62, -0.35);
-  arch.rotation.set(0.32, Math.PI, Math.PI * 0.14);
+  arch.position.set(0, 1.54, -0.34);
+  arch.rotation.set(0.36, Math.PI, Math.PI * 0.16);
   root.add(arch);
 
   // Subtle sunlit glass glare streak on curved windscreen
-  const glareMat = new THREE.MeshBasicMaterial({ color: '#fff8e0', transparent: true, opacity: 0.15, side: THREE.DoubleSide, depthWrite: false });
-  const glare = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.34), glareMat);
-  glare.position.set(-0.32, 1.48, -0.76);
-  glare.rotation.set(-0.28, 0.38, 0.22);
+  const glareMat = new THREE.MeshBasicMaterial({ color: '#fff8e0', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
+  const glare = new THREE.Mesh(new THREE.PlaneGeometry(0.20, 0.30), glareMat);
+  glare.position.set(-0.30, 1.44, -0.70);
+  glare.rotation.set(-0.30, 0.38, 0.22);
   root.add(glare);
 
   // Pilot figure (hidden automatically when cockpit camera is active!)
@@ -470,8 +470,8 @@ export function createAircraft() {
 
   // ── Illuminated 3D Brass Cockpit Instrument Panel (proud above fuselage curvature!) ──
   const cockpitPanel = new THREE.Group();
-  cockpitPanel.position.set(0, 1.08, -0.22);
-  cockpitPanel.rotation.x = -0.18;
+  cockpitPanel.position.set(0, 1.14, -0.22);
+  cockpitPanel.rotation.x = -0.16;
 
   const dashBoard = new THREE.Mesh(
     new THREE.BoxGeometry(1.22, 0.42, 0.09),
@@ -480,18 +480,18 @@ export function createAircraft() {
   cockpitPanel.add(dashBoard);
 
   // Sleek brass eyebrow cowl trim
-  const dashTrim = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.045, 0.16), matBrass);
+  const dashTrim = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.042, 0.15), matBrass);
   dashTrim.position.set(0, 0.22, 0.03);
   cockpitPanel.add(dashTrim);
 
-  // Create 6 crisp backlit dial instruments cleanly spaced & 100% unobstructed
+  // Create 6 crisp backlit dial instruments cleanly spaced & 100% unobstructed above bottom hint bar
   const dialSpecs = [
-    { key: 'asi', label: 'KT', x: -0.37, y: 0.04, r: 0.115 },
-    { key: 'att', label: 'ATT', x: -0.125, y: 0.05, r: 0.125 },
-    { key: 'alt', label: 'ALT', x: 0.135, y: 0.04, r: 0.115 },
-    { key: 'hdg', label: 'HDG', x: 0.38, y: 0.04, r: 0.108 },
-    { key: 'fuel', label: 'FUEL', x: -0.25, y: -0.135, r: 0.068 },
-    { key: 'hull', label: 'HULL', x: 0.25, y: -0.135, r: 0.068 },
+    { key: 'asi', label: 'KT', x: -0.37, y: 0.06, r: 0.112 },
+    { key: 'att', label: 'ATT', x: -0.125, y: 0.065, r: 0.120 },
+    { key: 'alt', label: 'ALT', x: 0.135, y: 0.06, r: 0.112 },
+    { key: 'hdg', label: 'HDG', x: 0.38, y: 0.06, r: 0.105 },
+    { key: 'fuel', label: 'FUEL', x: -0.25, y: -0.112, r: 0.068 },
+    { key: 'hull', label: 'HULL', x: 0.25, y: -0.112, r: 0.068 },
   ];
   const dials = {};
   for (const d of dialSpecs) {
@@ -514,19 +514,19 @@ export function createAircraft() {
     new THREE.SphereGeometry(0.021, 8, 8),
     new THREE.MeshBasicMaterial({ color: '#401410' })
   );
-  lampStall.position.set(-0.07, -0.135, 0.056);
+  lampStall.position.set(-0.07, -0.112, 0.056);
   cockpitPanel.add(lampStall);
   const lampBoost = new THREE.Mesh(
     new THREE.SphereGeometry(0.021, 8, 8),
     new THREE.MeshBasicMaterial({ color: '#382a0e' })
   );
-  lampBoost.position.set(0.0, -0.135, 0.056);
+  lampBoost.position.set(0.0, -0.112, 0.056);
   cockpitPanel.add(lampBoost);
   const lampFuel = new THREE.Mesh(
     new THREE.SphereGeometry(0.021, 8, 8),
     new THREE.MeshBasicMaterial({ color: '#14331d' })
   );
-  lampFuel.position.set(0.07, -0.135, 0.056);
+  lampFuel.position.set(0.07, -0.112, 0.056);
   cockpitPanel.add(lampFuel);
 
   // Moving wooden throttle lever with brass quadrant gate on far left
@@ -567,10 +567,10 @@ export function createAircraft() {
 
   // Wingtip anchor helpers (world positions for vortex ribbons)
   const leftTipAnchor = new THREE.Object3D();
-  leftTipAnchor.position.set(-5.7, 2.08, -0.25);
+  leftTipAnchor.position.set(-5.7, 2.16, -0.55);
   root.add(leftTipAnchor);
   const rightTipAnchor = new THREE.Object3D();
-  rightTipAnchor.position.set(5.7, 2.08, -0.25);
+  rightTipAnchor.position.set(5.7, 2.16, -0.55);
   root.add(rightTipAnchor);
 
   let lastDialFrame = -1;

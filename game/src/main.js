@@ -293,10 +293,10 @@ function updateSunShadowAnchor() {
 function getCameraGoalPose(mode) {
   aircraft.group.updateMatrixWorld(true);
   if (mode === 'cockpit') {
-    const pos = new THREE.Vector3(0, 1.56, 0.72).applyMatrix4(aircraft.group.matrixWorld);
+    const pos = new THREE.Vector3(0, 1.54, 0.78).applyMatrix4(aircraft.group.matrixWorld);
     const look = new THREE.Vector3(0, 1.06, -18).applyMatrix4(aircraft.group.matrixWorld);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
-    return { pos, look, up, fov: state.boosting || state.boostTimer > 0 ? 72 : 66 };
+    return { pos, look, up, fov: state.boosting || state.boostTimer > 0 ? 68 : 62 };
   }
   const isWing = mode === 'wing';
   const localOff = isWing ? new THREE.Vector3(9.2, 2.4, 5.2) : new THREE.Vector3(2.4, 3.9, 14.4);
@@ -520,8 +520,8 @@ function applyShotPreset(shot) {
     aircraft.update(state, timeSec, 'cockpit', true);
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
-      fov: 66,
-      pos: new THREE.Vector3(0, 1.56, 0.72).applyMatrix4(aircraft.group.matrixWorld),
+      fov: 62,
+      pos: new THREE.Vector3(0, 1.54, 0.78).applyMatrix4(aircraft.group.matrixWorld),
       look: new THREE.Vector3(0, 1.06, -18).applyMatrix4(aircraft.group.matrixWorld),
       rollUp: new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion),
     };
