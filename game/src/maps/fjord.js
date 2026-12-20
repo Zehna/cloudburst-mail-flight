@@ -15,7 +15,7 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { RUNWAY, WATER_LEVEL } from '../config.js';
 import { createInstancedPropBatch } from '../optimizer.js';
 import { createKelvinWakeMaterial, createWaterfallFlowMaterial } from '../shaders.js';
-import { createArtDecoFacadeTextures } from '../textures.js';
+import { createArtDecoFacadeTextures, createConcretePortTextures } from '../textures.js';
 
 export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   const { runwayLocalToWorld, getTerrainHeight } = helpers;
@@ -26,9 +26,18 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
 
   const CITY_Y = RUNWAY.elevation - 0.16;
   const decoTex = createArtDecoFacadeTextures();
+  const portTex = createConcretePortTextures();
 
   const matBridgeOrange = new THREE.MeshStandardMaterial({ color: '#d84e28', roughness: 0.40, metalness: 0.36, envMapIntensity: 0.68 });
-  const matConcrete = new THREE.MeshStandardMaterial({ color: '#78828c', roughness: 0.88, metalness: 0.04, envMapIntensity: 0.26 });
+  const matConcrete = new THREE.MeshStandardMaterial({
+    color: '#88929c',
+    map: portTex.map,
+    bumpMap: portTex.bumpMap,
+    bumpScale: 0.25,
+    roughness: 0.88,
+    metalness: 0.04,
+    envMapIntensity: 0.26,
+  });
   const matSeawall = new THREE.MeshStandardMaterial({ color: '#535d68', roughness: 0.90, metalness: 0.04, envMapIntensity: 0.24 });
   const matArtDecoMain = new THREE.MeshStandardMaterial({
     map: decoTex.map,
@@ -70,18 +79,25 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     footprints.push({ label, u, v, hw, hd });
   }
 
-  // ── 0. Engineered Concrete Harbor Seawall along West Edge of Waterfront Airstrip (u = -29) ──
-  const swPos = runwayLocalToWorld(-29, 10);
-  const seawall = new THREE.Mesh(new THREE.BoxGeometry(8.5, CITY_Y + 4, 245), matSeawall);
-  seawall.position.set(swPos.x, CITY_Y * 0.5 - 1.5, swPos.z);
+  // ── 0. Solid Engineered Concrete Harbor & Waterfront Metropolis Deck (Zero gaps, zero grass under towers!) ──
+  const deckPos = runwayLocalToWorld(82, 20);
+  const citySlab = new THREE.Mesh(new THREE.BoxGeometry(224, CITY_Y + 4, 266), matConcrete);
+  citySlab.position.set(deckPos.x, CITY_Y * 0.5 - 2.04, deckPos.z);
+  citySlab.rotation.y = RUNWAY.headingRad;
+  citySlab.receiveShadow = true;
+  group.add(citySlab);
+
+  const swPos = runwayLocalToWorld(-30, 20);
+  const seawall = new THREE.Mesh(new THREE.BoxGeometry(4.5, CITY_Y + 5, 268), matSeawall);
+  seawall.position.set(swPos.x, CITY_Y * 0.5 - 1.8, swPos.z);
   seawall.rotation.y = RUNWAY.headingRad;
   seawall.receiveShadow = true;
   group.add(seawall);
 
-  // North concrete seawall bulkhead framing runway end overlooking the Fjord narrows (v = -114)
+  // North concrete seawall bulkhead framing runway end overlooking the open Fjord narrows (v = -114)
   const nwPos = runwayLocalToWorld(82, -114);
-  const northWall = new THREE.Mesh(new THREE.BoxGeometry(235, CITY_Y + 4, 8.5), matSeawall);
-  northWall.position.set(nwPos.x, CITY_Y * 0.5 - 1.5, nwPos.z);
+  const northWall = new THREE.Mesh(new THREE.BoxGeometry(228, CITY_Y + 5, 4.5), matSeawall);
+  northWall.position.set(nwPos.x, CITY_Y * 0.5 - 1.8, nwPos.z);
   northWall.rotation.y = RUNWAY.headingRad;
   group.add(northWall);
 
@@ -357,14 +373,14 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   wfMesh.rotation.y = RUNWAY.headingRad + Math.PI * 0.5;
   group.add(wfMesh);
 
-  // ── 5. Waterfront Helipad ("H") on its own Concrete Pier Pad + Nordic Passenger Ferry ──
-  const heliPos = runwayLocalToWorld(-22, 42);
+  // ── 5. Waterfront Helipad ("H") cleanly separated 28m north of Windsock pole (u = -22, v = 14!) ──
+  const heliPos = runwayLocalToWorld(-22, 14);
   const heliPad = new THREE.Group();
-  heliPad.position.set(heliPos.x, CITY_Y + 0.15, heliPos.z);
-  const padSlab = new THREE.Mesh(new THREE.CylinderGeometry(7.8, 8.4, 0.65, 16), matConcrete);
-  const padRing = new THREE.Mesh(new THREE.RingGeometry(5.6, 6.5, 20), new THREE.MeshBasicMaterial({ color: '#ffcf4d', side: THREE.DoubleSide }));
+  heliPad.position.set(heliPos.x, CITY_Y + 0.08, heliPos.z);
+  const padSlab = new THREE.Mesh(new THREE.CylinderGeometry(7.6, 8.2, 0.55, 16), matSeawall);
+  const padRing = new THREE.Mesh(new THREE.RingGeometry(5.5, 6.4, 20), new THREE.MeshBasicMaterial({ color: '#ffcf4d', side: THREE.DoubleSide }));
   padRing.rotation.x = -Math.PI * 0.5;
-  padRing.position.y = 0.40;
+  padRing.position.y = 0.34;
   heliPad.add(padSlab, padRing);
   group.add(heliPad);
 

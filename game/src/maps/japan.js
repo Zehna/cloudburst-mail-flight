@@ -387,15 +387,15 @@ export function buildJapanBayWorld(mats, preset, rng, helpers) {
   bridge.add(createInstancedPropBatch(hangerG, matVermilion, hangerTransforms));
   group.add(bridge);
 
-  // ── 7. Elevated Shinkansen Coastal Viaduct + Animated N700 Bullet Train (West Shoreline u = -148) ──
-  const vdCenter = runwayLocalToWorld(-148, -45);
+  // ── 7. Elevated Shinkansen Coastal Viaduct + Animated N700 Bullet Train (Cleanly seated in West Bay u = -176) ──
+  const vdCenter = runwayLocalToWorld(-176, -55);
   const viaduct = new THREE.Group();
   viaduct.position.set(vdCenter.x, WATER_LEVEL, vdCenter.z);
   viaduct.rotation.y = RUNWAY.headingRad;
-  const vDeck = new THREE.Mesh(new THREE.BoxGeometry(10.8, 2.8, 380), matConcrete);
+  const vDeck = new THREE.Mesh(new THREE.BoxGeometry(10.8, 2.8, 360), matConcrete);
   vDeck.position.y = 22;
   viaduct.add(vDeck);
-  for (let pz = -170; pz <= 170; pz += 34) {
+  for (let pz = -165; pz <= 165; pz += 33) {
     const col = new THREE.Mesh(new THREE.BoxGeometry(4.0, 24, 4.0), matConcrete);
     col.position.set(0, 10, pz);
     viaduct.add(col);

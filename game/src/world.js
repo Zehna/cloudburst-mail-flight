@@ -9,7 +9,6 @@ import { FUEL_BUOY, ISLAND_SPECS, RUNWAY, SEA_ARCH, WATER_LEVEL } from './config
 import { clamp, createRng, fbm2D, lerp } from './random.js';
 import {
   createApronTexture,
-  createConcretePortTextures,
   createParisCobbleTextures,
   createRunwayTextures,
   createSoftParticleTexture,
@@ -174,8 +173,8 @@ export function getTerrainHeight(x, z, mapOverride = null) {
     const westEdge = -196 + Math.sin(v * 0.005 + 1.2) * 18;
     const northNarrows = -126 + Math.sin(u * 0.007) * 10;
 
-    // East Harbor & Metropolis Peninsula (flat engineered concrete city datum y = 28m!)
-    const onEastPen = smoothstep(eastEdge - 10, eastEdge + 6, u) * smoothstep(northNarrows - 12, northNarrows + 8, v);
+    // East Harbor & Metropolis Peninsula (flat engineered concrete city datum y = 28m, crisp edge at u = -32!)
+    const onEastPen = smoothstep(-36, -28, u) * smoothstep(-122, -110, v);
     let h = lerp(-7.5, RUNWAY.elevation - 0.16, onEastPen);
 
     // Subtle rising pine foothills far behind downtown (u > 235)
@@ -184,20 +183,20 @@ export function getTerrainHeight(x, z, mapOverride = null) {
       h += smoothstep(235, 420, u) * (58 + ridge * 64);
     }
 
-    // Towering West Glaciated Alpine Fjord Wall rising steeply straight out of deep fjord water (u < westEdge)
-    if (u < westEdge + 18) {
-      const cliffRise = smoothstep(westEdge + 18, westEdge - 58, u);
+    // Towering West Glaciated Alpine Fjord Wall rising steeply out of deep fjord water (u < -202)
+    if (u < -184) {
+      const cliffRise = smoothstep(-184, -258, u);
       const ridgeNoise = fbm2D(x * 0.0052 + 4.1, z * 0.0052 - 2.3, 4, 83);
       const crag = 1.0 - Math.abs(ridgeNoise * 2.0 - 1.0);
-      const westH = lerp(-7.5, 145 + crag * 135, cliffRise);
+      const westH = lerp(-7.5, 138 + crag * 125, cliffRise);
       if (westH > h) h = westH;
     }
 
-    // Northern Fjord Headland beyond the 260m Orange Suspension Bridge (v < -255)
-    if (v < -255) {
-      const northRise = smoothstep(-255, -365, v);
+    // Distant Northern Fjord Headland cleanly past the 260m Orange Bridge (v < -345) so bridge stands over open fjord!
+    if (v < -345) {
+      const northRise = smoothstep(-345, -485, v);
       const nNoise = fbm2D(x * 0.0048, z * 0.0048, 4, 107);
-      const northH = lerp(-7.5, 115 + nNoise * 135, northRise);
+      const northH = lerp(-7.5, 115 + nNoise * 130, northRise);
       if (northH > h) h = northH;
     }
     return h;
@@ -938,9 +937,9 @@ function buildRegionalTerrainMesh(mapId, terrainTex) {
   geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geom.computeVertexNormals();
 
-  let mapPair = terrainTex;
-  if (mapId === 'paris') mapPair = createParisCobbleTextures();
-  else if (mapId === 'fjord') mapPair = createConcretePortTextures();
+  // Use organic matte rock grain on Fjord & Japan terrain (zero concrete grid tiles on mountains!);
+  // Paris uses authentic Parisian cobblestone paving across its flat city plateau!
+  const mapPair = mapId === 'paris' ? createParisCobbleTextures() : terrainTex;
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
