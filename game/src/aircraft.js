@@ -6,8 +6,10 @@
 import * as THREE from '../vendor/three.module.min.js';
 import {
   createDialTexture,
+  createFuselageBumpTexture,
   createFuselageTexture,
   createPropBlurTexture,
+  createWingBumpTexture,
   createWingTexture,
 } from './textures.js';
 import { wrapDeg360 } from './random.js';
@@ -91,43 +93,49 @@ export function createAircraft() {
   root.name = 'KestrelM4Biplane';
 
   const fuselageTex = createFuselageTexture();
+  const fuselageBump = createFuselageBumpTexture();
   const wingTex = createWingTexture();
+  const wingBump = createWingBumpTexture();
   const blurTex = createPropBlurTexture();
 
   const matFuselage = new THREE.MeshStandardMaterial({
     map: fuselageTex,
-    roughness: 0.42,
-    metalness: 0.14,
+    bumpMap: fuselageBump,
+    bumpScale: 0.035,
+    roughness: 0.34,
+    metalness: 0.24,
   });
   const matWing = new THREE.MeshStandardMaterial({
     map: wingTex,
-    roughness: 0.52,
-    metalness: 0.06,
+    bumpMap: wingBump,
+    bumpScale: 0.025,
+    roughness: 0.44,
+    metalness: 0.12,
   });
   const matVermilion = new THREE.MeshStandardMaterial({
     color: '#d93f2b',
-    roughness: 0.36,
-    metalness: 0.22,
+    roughness: 0.28,
+    metalness: 0.28,
   });
   const matCream = new THREE.MeshStandardMaterial({
     color: '#f5ebd6',
+    roughness: 0.42,
+    metalness: 0.10,
+  });
+  const matWood = new THREE.MeshStandardMaterial({
+    color: '#7e4e2a',
     roughness: 0.48,
     metalness: 0.08,
   });
-  const matWood = new THREE.MeshStandardMaterial({
-    color: '#7c4e2a',
-    roughness: 0.55,
-    metalness: 0.06,
-  });
   const matBrass = new THREE.MeshStandardMaterial({
-    color: '#d7a84a',
-    roughness: 0.28,
-    metalness: 0.85,
+    color: '#e0b04e',
+    roughness: 0.24,
+    metalness: 0.86,
   });
   const matSteel = new THREE.MeshStandardMaterial({
-    color: '#6e7782',
-    roughness: 0.32,
-    metalness: 0.82,
+    color: '#7a8592',
+    roughness: 0.26,
+    metalness: 0.84,
   });
   const matDark = new THREE.MeshStandardMaterial({
     color: '#22262e',
@@ -238,9 +246,9 @@ export function createAircraft() {
   propGroup.add(blurDisc);
   root.add(propGroup);
 
-  // ── Biplane Airfoil Wings (Classic positive-stagger Waco/Stearman layout: upper wing forward of cockpit!) ──
-  const upperWing = new THREE.Mesh(createAirfoilGeometry(11.4, 1.76, 0.22), matWing);
-  upperWing.position.set(0, 2.16, -1.48);
+  // ── Biplane Airfoil Wings (High parasol-stagger upper wing: <= 8% brow in open cockpit view!) ──
+  const upperWing = new THREE.Mesh(createAirfoilGeometry(11.4, 1.56, 0.20), matWing);
+  upperWing.position.set(0, 2.56, -0.96);
   upperWing.castShadow = true;
   upperWing.receiveShadow = true;
   root.add(upperWing);
@@ -254,10 +262,10 @@ export function createAircraft() {
   // Animated ailerons on upper wing trailing edge
   const aileronGeom = new THREE.BoxGeometry(1.9, 0.08, 0.36);
   const leftAileron = new THREE.Mesh(aileronGeom, matVermilion);
-  leftAileron.position.set(-4.15, 2.16, -0.45);
+  leftAileron.position.set(-4.15, 2.56, -0.05);
   root.add(leftAileron);
   const rightAileron = new THREE.Mesh(aileronGeom, matVermilion);
-  rightAileron.position.set(4.15, 2.16, -0.45);
+  rightAileron.position.set(4.15, 2.56, -0.05);
   root.add(rightAileron);
 
   // Wingtip Navigation Lights (Red Port / Green Starboard)
@@ -265,38 +273,38 @@ export function createAircraft() {
     new THREE.SphereGeometry(0.11, 8, 8),
     new THREE.MeshBasicMaterial({ color: '#ff3b30' })
   );
-  portLight.position.set(-5.76, 2.22, -1.48);
+  portLight.position.set(-5.76, 2.62, -0.96);
   root.add(portLight);
   const stbdLight = new THREE.Mesh(
     new THREE.SphereGeometry(0.11, 8, 8),
     new THREE.MeshBasicMaterial({ color: '#38e86d' })
   );
-  stbdLight.position.set(5.76, 2.22, -1.48);
+  stbdLight.position.set(5.76, 2.62, -0.96);
   root.add(stbdLight);
 
-  // Slim varnished-spruce airfoil interplane struts & outboard cabane struts
-  const airfoilStrutG = new THREE.CylinderGeometry(0.042, 0.042, 2.72, 8);
+  // Slim varnished-spruce airfoil interplane struts & wide outboard cabane struts
+  const airfoilStrutG = new THREE.CylinderGeometry(0.040, 0.040, 3.06, 8);
   airfoilStrutG.scale(0.55, 1.0, 1.45);
   const strutPositions = [
-    [-3.7, -1.52], [-3.7, -0.62],
-    [3.7, -1.52], [3.7, -0.62],
-    [-1.85, -1.32], [1.85, -1.32],
+    [-3.85, -1.22], [-3.85, -0.35],
+    [3.85, -1.22], [3.85, -0.35],
+    [-2.05, -1.05], [2.05, -1.05],
   ];
   for (const [sx, sz] of strutPositions) {
     const strut = new THREE.Mesh(airfoilStrutG, matWood);
-    strut.position.set(sx, 0.86, sz);
-    strut.rotation.x = -0.30;
+    strut.position.set(sx, 1.05, sz);
+    strut.rotation.x = -0.14;
     strut.castShadow = true;
     root.add(strut);
   }
-  // Sleek outboard wooden cabane struts framing cockpit sides cleanly without blocking horizon
-  const cabaneGeom = new THREE.CylinderGeometry(0.024, 0.028, 1.54, 8);
+  // Sleek outboard wooden cabane struts pushed wide to frame open panoramic horizon
+  const cabaneGeom = new THREE.CylinderGeometry(0.022, 0.026, 1.88, 8);
   cabaneGeom.scale(0.55, 1.0, 1.40);
-  for (const sx of [-0.94, 0.94]) {
-    for (const sz of [-1.58, -0.94]) {
+  for (const sx of [-1.08, 1.08]) {
+    for (const sz of [-1.24, -0.68]) {
       const cStrut = new THREE.Mesh(cabaneGeom, matWood);
-      cStrut.position.set(sx, 1.44, sz);
-      cStrut.rotation.set(-0.30, 0, -sx * 0.28);
+      cStrut.position.set(sx, 1.66, sz);
+      cStrut.rotation.set(-0.14, 0, -sx * 0.24);
       root.add(cStrut);
     }
   }
@@ -408,26 +416,26 @@ export function createAircraft() {
   root.add(coaming);
 
   const windscreen = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.62, 0.68, 0.34, 20, 1, true, Math.PI * 0.66, Math.PI * 0.68),
+    new THREE.CylinderGeometry(0.56, 0.62, 0.24, 20, 1, true, Math.PI * 0.66, Math.PI * 0.68),
     matGlass
   );
-  windscreen.position.set(0, 1.42, -0.24);
+  windscreen.position.set(0, 1.49, -0.34);
   windscreen.rotation.x = -0.34;
   root.add(windscreen);
 
-  // Brass curved windscreen frame arch sitting cleanly right above the instrument coaming
+  // Low brass curved windscreen frame arch (peak y = 1.20 + 0.50 = 1.70 -> ~27% from top, far below HDG HUD!)
   const arch = new THREE.Mesh(
-    new THREE.TorusGeometry(0.60, 0.015, 8, 24, Math.PI * 0.68),
+    new THREE.TorusGeometry(0.50, 0.014, 8, 24, Math.PI * 0.68),
     matBrass
   );
-  arch.position.set(0, 1.54, -0.34);
-  arch.rotation.set(0.36, Math.PI, Math.PI * 0.16);
+  arch.position.set(0, 1.20, -0.34);
+  arch.rotation.set(0.28, Math.PI, Math.PI * 0.16);
   root.add(arch);
 
   // Subtle sunlit glass glare streak on curved windscreen
   const glareMat = new THREE.MeshBasicMaterial({ color: '#fff8e0', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
-  const glare = new THREE.Mesh(new THREE.PlaneGeometry(0.20, 0.30), glareMat);
-  glare.position.set(-0.30, 1.44, -0.70);
+  const glare = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.22), glareMat);
+  glare.position.set(-0.28, 1.50, -0.76);
   glare.rotation.set(-0.30, 0.38, 0.22);
   root.add(glare);
 
@@ -470,8 +478,8 @@ export function createAircraft() {
 
   // ── Illuminated 3D Brass Cockpit Instrument Panel (proud above fuselage curvature!) ──
   const cockpitPanel = new THREE.Group();
-  cockpitPanel.position.set(0, 1.14, -0.22);
-  cockpitPanel.rotation.x = -0.16;
+  cockpitPanel.position.set(0, 1.20, -0.30);
+  cockpitPanel.rotation.x = -0.15;
 
   const dashBoard = new THREE.Mesh(
     new THREE.BoxGeometry(1.22, 0.42, 0.09),
@@ -567,10 +575,10 @@ export function createAircraft() {
 
   // Wingtip anchor helpers (world positions for vortex ribbons)
   const leftTipAnchor = new THREE.Object3D();
-  leftTipAnchor.position.set(-5.7, 2.16, -0.55);
+  leftTipAnchor.position.set(-5.7, 2.56, -0.18);
   root.add(leftTipAnchor);
   const rightTipAnchor = new THREE.Object3D();
-  rightTipAnchor.position.set(5.7, 2.16, -0.55);
+  rightTipAnchor.position.set(5.7, 2.56, -0.18);
   root.add(rightTipAnchor);
 
   let lastDialFrame = -1;

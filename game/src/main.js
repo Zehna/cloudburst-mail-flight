@@ -7,6 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { RUNWAY, SORTIES, WEATHER_PRESETS } from './config.js';
 import { createAircraft } from './aircraft.js';
 import { buildWorld, runwayLocalToWorld } from './world.js';
+import { createSkyDomeMaterial } from './shaders.js';
 import { createInitialFlightState, stepFlight } from './physics.js';
 import { FlightVFX } from './vfx.js';
 import { FlightAudio } from './audio.js';
@@ -44,9 +45,50 @@ sunLight.shadow.camera.left = -190;
 sunLight.shadow.camera.right = 190;
 sunLight.shadow.camera.top = 190;
 sunLight.shadow.camera.bottom = -190;
-sunLight.shadow.bias = -0.0008;
+sunLight.shadow.bias = -0.0004;
+sunLight.shadow.normalBias = 0.04;
 scene.add(sunLight);
 scene.add(sunLight.target);
+
+// Procedural Sky + Sun + Ocean PMREM IBL environment generator (zero external HDRI!)
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+pmremGenerator.compileEquirectangularShader();
+let envRenderTarget = null;
+
+function buildProceduralEnvMap(preset) {
+  if (envRenderTarget) {
+    envRenderTarget.dispose();
+    envRenderTarget = null;
+  }
+  const envScene = new THREE.Scene();
+  const envSky = new THREE.Mesh(
+    new THREE.SphereGeometry(50, 24, 16),
+    createSkyDomeMaterial(preset)
+  );
+  envScene.add(envSky);
+
+  // Luminous turquoise ocean bounce disc on lower hemisphere so metal undersides glow warmly
+  const oceanBounce = new THREE.Mesh(
+    new THREE.CircleGeometry(48, 24),
+    new THREE.MeshBasicMaterial({ color: preset.waterShallow, side: THREE.DoubleSide })
+  );
+  oceanBounce.rotation.x = -Math.PI * 0.5;
+  oceanBounce.position.y = -4;
+  envScene.add(oceanBounce);
+
+  // Bright directional sun reflector disc for crisp specular highlights on brass & aircraft paint
+  const sunVec = new THREE.Vector3(...preset.sunDir).normalize().multiplyScalar(32);
+  const sunOrb = new THREE.Mesh(
+    new THREE.SphereGeometry(4.5, 12, 10),
+    new THREE.MeshBasicMaterial({ color: preset.sunColor })
+  );
+  sunOrb.position.copy(sunVec);
+  envScene.add(sunOrb);
+
+  envRenderTarget = pmremGenerator.fromScene(envScene, 0.04);
+  scene.environment = envRenderTarget.texture;
+  scene.environmentIntensity = 0.92;
+}
 
 const aircraft = createAircraft();
 scene.add(aircraft.group);
@@ -87,9 +129,10 @@ function applyLighting(preset) {
   renderer.toneMappingExposure = preset.exposure;
   hemiLight.color.set(preset.hemiSky);
   hemiLight.groundColor.set(preset.hemiGround);
-  hemiLight.intensity = preset.hemiIntensity;
+  hemiLight.intensity = preset.hemiIntensity * 0.85;
   sunLight.color.set(preset.sunColor);
   sunLight.intensity = preset.sunIntensity;
+  buildProceduralEnvMap(preset);
 }
 
 function loadSortie(idx, goPlay = false) {
@@ -293,8 +336,8 @@ function updateSunShadowAnchor() {
 function getCameraGoalPose(mode) {
   aircraft.group.updateMatrixWorld(true);
   if (mode === 'cockpit') {
-    const pos = new THREE.Vector3(0, 1.54, 0.78).applyMatrix4(aircraft.group.matrixWorld);
-    const look = new THREE.Vector3(0, 1.06, -18).applyMatrix4(aircraft.group.matrixWorld);
+    const pos = new THREE.Vector3(0, 1.46, 0.66).applyMatrix4(aircraft.group.matrixWorld);
+    const look = new THREE.Vector3(0, 0.96, -18).applyMatrix4(aircraft.group.matrixWorld);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
     return { pos, look, up, fov: state.boosting || state.boostTimer > 0 ? 68 : 62 };
   }
@@ -521,8 +564,8 @@ function applyShotPreset(shot) {
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
       fov: 62,
-      pos: new THREE.Vector3(0, 1.54, 0.78).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(0, 1.06, -18).applyMatrix4(aircraft.group.matrixWorld),
+      pos: new THREE.Vector3(0, 1.46, 0.66).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(0, 0.96, -18).applyMatrix4(aircraft.group.matrixWorld),
       rollUp: new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion),
     };
     return;
@@ -651,7 +694,7 @@ function tick(now) {
   const activeTarget = getActiveTarget(rwMetrics);
   const activeRingIdx = world.rings.find((r) => !r.cleared)?.index ?? -1;
 
-  world.update(timeSec, currentSortie, activeRingIdx, rwMetrics.glideslopeDeg);
+  world.update(timeSec, currentSortie, activeRingIdx, rwMetrics.glideslopeDeg, camera);
   vfx.update(aircraft, state, currentSortie, camera, forcedShot ? 0.016 : rawDt, timeSec, currentPreset.rain);
   audio.updateContinuous(state, screen === 'play');
 

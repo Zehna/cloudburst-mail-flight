@@ -577,7 +577,7 @@
   }
   .hidden { display: none !important; }
 
-  /* Title Screen Overlay — frames the sky & bottom margin, leaves center airplane 100% open */
+  /* Title Screen Overlay — frames sky & bottom margin, soft top scrim ensures crisp gold lettering */
   .title-screen {
     position: absolute;
     inset: 0;
@@ -587,6 +587,7 @@
     align-items: center;
     padding: 28px 28px 26px;
     pointer-events: none;
+    background: linear-gradient(180deg, rgba(8, 20, 38, 0.58) 0%, rgba(10, 24, 44, 0.28) 26%, rgba(10, 24, 44, 0.0) 48%);
   }
   .title-head {
     display: flex;
@@ -594,7 +595,7 @@
     align-items: center;
     text-align: center;
     gap: 6px;
-    text-shadow: 0 4px 20px rgba(8, 22, 42, 0.55);
+    text-shadow: 0 4px 22px rgba(6, 16, 32, 0.72);
   }
   .title-eyebrow {
     display: inline-flex;

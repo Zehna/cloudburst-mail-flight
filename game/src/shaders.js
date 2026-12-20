@@ -140,57 +140,103 @@ export function createOceanMaterial(islandSpecs, preset) {
       uniform vec4 uIslands[8];
       varying vec3 vWorldPos;
 
+      float hash2(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x),
+          mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 3; i++) {
+          v += a * vnoise(p);
+          p *= 2.05;
+          a *= 0.5;
+        }
+        return v;
+      }
+
       float waveHeight(vec2 p, float t) {
         float w = 0.0;
-        w += sin(dot(p, vec2(0.085, 0.042)) + t * 1.45) * 0.35;
-        w += sin(dot(p, vec2(-0.062, 0.098)) + t * 1.15) * 0.28;
-        w += sin(dot(p, vec2(0.18, -0.14)) - t * 2.15) * 0.14;
-        w += sin(dot(p, vec2(-0.24, -0.19)) + t * 2.60) * 0.08;
+        w += sin(dot(p, vec2(0.082, 0.044)) + t * 1.40) * 0.34;
+        w += sin(dot(p, vec2(-0.064, 0.095)) + t * 1.12) * 0.28;
+        w += sin(dot(p, vec2(0.175, -0.145)) - t * 2.10) * 0.14;
+        w += sin(dot(p, vec2(-0.255, -0.185)) + t * 2.55) * 0.09;
         return w;
       }
 
       void main() {
         vec2 p = vWorldPos.xz;
-        float eps = 0.9;
+        float eps = 0.85;
         float hC = waveHeight(p, uTime);
         float hX = waveHeight(p + vec2(eps, 0.0), uTime);
         float hZ = waveHeight(p + vec2(0.0, eps), uTime);
-        vec3 n = normalize(vec3((hC - hX) * 0.48, 1.0, (hC - hZ) * 0.48));
+
+        // High-frequency micro-ripple normal perturbation for sparkling sun glitter
+        float g1 = vnoise(p * 0.42 + vec2(uTime * 0.85, -uTime * 0.62)) - 0.5;
+        float g2 = vnoise(p * 0.68 - vec2(uTime * 0.72, uTime * 0.94)) - 0.5;
+        vec3 n = normalize(vec3((hC - hX) * 0.52 + g1 * 0.16, 1.0, (hC - hZ) * 0.52 + g2 * 0.16));
 
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.4);
+        vec3 sDir = normalize(uSunDir);
+        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.6);
 
-        // Compute organic normalized radial proximity to closest island for reef tint & surf foam
-        float shoreWarp = sin(p.x * 0.045 + p.y * 0.032) * 0.065 + cos(p.x * 0.022 - p.y * 0.058) * 0.05;
+        // Organic fBm-modulated distance to closest island (zero rigid elliptical rings!)
+        float orgWarp = (fbm(p * 0.018 + 3.1) - 0.5) * 0.28 + (vnoise(p * 0.055) - 0.5) * 0.10;
         float minDist = 10.0;
         for (int i = 0; i < 8; i++) {
           vec4 isl = uIslands[i];
           vec2 delta = (p - isl.xy) / max(isl.zw, vec2(1.0));
-          float r = length(delta) + shoreWarp;
+          float r = length(delta) + orgWarp;
           minDist = min(minDist, r);
         }
 
-        // Shallow turquoise lagoon ring fading into deep oceanic cobalt
-        float shallowMask = 1.0 - smoothstep(0.68, 1.56, minDist);
-        vec3 baseCol = mix(uDeep, uShallow, shallowMask * 0.90 + 0.10 * clamp(0.5 + hC, 0.0, 1.0));
+        // Depth absorption: luminous turquoise reef fading to deep ocean sapphire
+        float shallowMask = 1.0 - smoothstep(0.62, 1.48, minDist);
+        float deepMod = clamp(0.5 + hC * 0.5, 0.0, 1.0);
+        vec3 baseCol = mix(uDeep, uShallow, clamp(shallowMask * 0.92 + deepMod * 0.08, 0.0, 1.0));
 
-        // Sky reflection blend
-        vec3 col = mix(baseCol, uHorizon * 1.02, fresnel * 0.60);
+        // Animated shallow-reef underwater caustics shimmer
+        float caust1 = vnoise(p * 0.17 + vec2(uTime * 0.55, uTime * 0.35));
+        float caust2 = vnoise(p * 0.24 - vec2(uTime * 0.42, -uTime * 0.48));
+        float caustics = pow(clamp(1.0 - abs(caust1 - caust2) * 3.8, 0.0, 1.0), 3.0);
+        baseCol += vec3(0.32, 0.72, 0.68) * caustics * shallowMask * 0.44;
 
-        // Crisp sunlight glints across wave crests
-        vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-        float specTight = pow(max(dot(n, halfVec), 0.0), 220.0) * 1.55;
-        float specSoft = pow(max(dot(n, halfVec), 0.0), 28.0) * 0.22;
-        col += uSunColor * (specTight + specSoft);
+        // Subsurface aquamarine wave-crest glow when looking toward sunlit swells
+        float sssDir = pow(max(dot(viewDir, -sDir), 0.0), 4.0);
+        float crest = smoothstep(0.12, 0.75, hC);
+        baseCol += vec3(0.14, 0.68, 0.64) * (0.28 + sssDir * 0.85) * crest * 0.42;
 
-        // Animated lacy white shoreline surf rings + gentle open-sea whitecaps
-        float surfBand = smoothstep(1.18, 0.80, minDist) * smoothstep(0.55, 0.78, minDist);
-        float surfRipple = 0.52 + 0.48 * sin(minDist * 38.0 - uTime * 2.2 + sin(p.x * 0.07 + p.y * 0.05) * 2.8);
-        float shoreFoam = surfBand * smoothstep(0.38, 0.86, surfRipple);
-        float whiteCap = smoothstep(0.56, 0.78, hC) * 0.16;
-        col = mix(col, vec3(0.96, 0.985, 1.0), clamp(shoreFoam * 0.76 + whiteCap, 0.0, 0.86));
+        // Sky Fresnel reflection
+        vec3 col = mix(baseCol, uHorizon * 1.03, fresnel * 0.62);
 
-        // Soft atmospheric horizon blend
+        // Sparkling sun glitter path + soft broad solar highlight
+        vec3 halfVec = normalize(sDir + viewDir);
+        float specGlitter = pow(max(dot(n, halfVec), 0.0), 260.0) * 2.15;
+        float specBroad = pow(max(dot(n, halfVec), 0.0), 32.0) * 0.24;
+        col += uSunColor * (specGlitter + specBroad);
+
+        // Organic lacy shore swash (thin animated foam breaking along natural shoreline)
+        float swashMask = smoothstep(1.06, 0.86, minDist) * smoothstep(0.62, 0.82, minDist);
+        float foamNoise = fbm(p * 0.095 + vec2(uTime * 0.14, -uTime * 0.11));
+        float swashWave = sin(minDist * 28.0 - uTime * 2.1 + foamNoise * 6.5);
+        float shoreFoam = swashMask * smoothstep(0.42, 0.88, swashWave * 0.55 + foamNoise * 0.65);
+        // Subtle second delicate inner shoreline rim
+        float innerRim = smoothstep(0.86, 0.76, minDist) * smoothstep(0.66, 0.76, minDist) * smoothstep(0.38, 0.72, foamNoise);
+        float whiteCap = smoothstep(0.58, 0.82, hC + g1 * 0.22) * 0.16;
+        col = mix(col, vec3(0.97, 0.99, 1.0), clamp(shoreFoam * 0.78 + innerRim * 0.75 + whiteCap, 0.0, 0.88));
+
+        // Atmospheric aerial perspective melt into horizon
         float distCam = length(cameraPosition - vWorldPos);
         float fogT = smoothstep(uFogNear, uFogFar, distCam);
         col = mix(col, uHorizon, fogT);
