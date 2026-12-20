@@ -432,6 +432,38 @@ export function createAircraft() {
     root.add(bar);
   }
 
+  // ── Under-Belly 6-Crate Parachute Mail Release Rack (v7.5: sheds 1-by-1 on F drop!) ──
+  const cargoRack = new THREE.Group();
+  cargoRack.position.set(0, -0.98, -0.58);
+  const rackRailMat = matBrass;
+  for (const rx of [-0.62, 0.62]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 1.56), rackRailMat);
+    rail.position.set(rx, 0.22, 0);
+    cargoRack.add(rail);
+  }
+  const crateMat = new THREE.MeshStandardMaterial({
+    color: '#b57b42',
+    roughness: 0.84,
+    metalness: 0.04,
+    envMapIntensity: 0.30,
+  });
+  const strapMat = new THREE.MeshStandardMaterial({ color: '#4d331d', roughness: 0.90 });
+  const cargoCrates = [];
+  for (let i = 0; i < 6; i++) {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const cGroup = new THREE.Group();
+    cGroup.position.set(col === 0 ? -0.30 : 0.30, -0.02, -0.44 + row * 0.44);
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.36), crateMat);
+    box.castShadow = true;
+    cGroup.add(box);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.07, 0.38), strapMat);
+    cGroup.add(strap);
+    cargoRack.add(cGroup);
+    cargoCrates.push(cGroup);
+  }
+  root.add(cargoRack);
+
   // ── Open Cockpit Coaming, Windscreen & Pilot Figure ──
   const coaming = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.09, 8, 20), matLeather);
   coaming.rotation.x = Math.PI * 0.5;
@@ -566,6 +598,32 @@ export function createAircraft() {
   );
   lampFuel.position.set(0.07, -0.112, 0.056);
   cockpitPanel.add(lampFuel);
+
+  // Engraved antique brass aircraft serial plaque beneath the warning lamps
+  const plaqueC = document.createElement('canvas');
+  plaqueC.width = 256;
+  plaqueC.height = 64;
+  const pCtx = plaqueC.getContext('2d');
+  pCtx.fillStyle = '#a87d32';
+  pCtx.fillRect(0, 0, 256, 64);
+  pCtx.strokeStyle = '#3b280e';
+  pCtx.lineWidth = 4;
+  pCtx.strokeRect(4, 4, 248, 56);
+  pCtx.fillStyle = '#241706';
+  pCtx.font = 'bold 21px ui-monospace, monospace';
+  pCtx.textAlign = 'center';
+  pCtx.textBaseline = 'middle';
+  pCtx.fillText('KESTREL M-4', 128, 22);
+  pCtx.font = 'bold 13px ui-monospace, monospace';
+  pCtx.fillText('MAIL SERVICE · NO. 42', 128, 44);
+  const plaqueTex = new THREE.CanvasTexture(plaqueC);
+  plaqueTex.colorSpace = THREE.SRGBColorSpace;
+  const plaqueMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.19, 0.046),
+    new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.34, metalness: 0.72, envMapIntensity: 0.9 })
+  );
+  plaqueMesh.position.set(0, -0.165, 0.050);
+  cockpitPanel.add(plaqueMesh);
 
   // Clean vertical bronze throttle quadrant housing flush at left sill (zero stray curved clip!)
   const quadHousing = new THREE.Mesh(
@@ -808,10 +866,17 @@ export function createAircraft() {
       root.position.set(state.x, state.y, state.z);
       root.rotation.set(state.pitch, state.yaw, state.roll, 'YXZ');
 
-      // Spinning propeller + dynamic blur opacity
-      const rpm = 14 + state.throttle * 34 + (state.boosting ? 18 : 0);
+      // Spinning propeller + dynamic blur opacity (engine sputters below 40% hull)
+      const sputter = state.hull < 40 ? (Math.sin(timeSec * 29.0) > 0.25 ? 1.0 : 0.35) : 1.0;
+      const rpm = (14 + state.throttle * 34 + (state.boosting ? 18 : 0)) * sputter;
       propGroup.rotation.z += rpm * 0.045;
-      blurDisc.material.opacity = Math.min(0.88, 0.30 + state.throttle * 0.55);
+      blurDisc.material.opacity = Math.min(0.88, (0.30 + state.throttle * 0.55) * (0.7 + 0.3 * sputter));
+
+      // Under-belly mail cargo rack visibility synced 1-by-1 to remaining crates (0..6)
+      const cratesLeft = state.cargoCount ?? 6;
+      for (let i = 0; i < cargoCrates.length; i++) {
+        cargoCrates[i].visible = i < cratesLeft;
+      }
 
       // Control surface deflections match pilot input
       leftAileron.rotation.x = state.rollInput * 0.42;

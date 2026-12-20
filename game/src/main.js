@@ -536,9 +536,10 @@ function applyShotPreset(shot) {
   if (shot === 'play') {
     loadSortie(0, true);
     forcedShot = true;
-    timeSec = 2.8;
+    timeSec = 3.1;
     world.rings.forEach((r, i) => { if (i < 10) r.cleared = true; });
     state.ringsCleared = 10;
+    state.cargoCount = 6;
     state.score = 4850;
     state.combo = 4;
     state.comboTimer = 8.0;
@@ -634,29 +635,61 @@ function applyShotPreset(shot) {
   }
 
   if (shot === 'end') {
+    // Shot 4: Courier Flight Log Debrief — Kestrel M-4 parked cleanly on RWY 35 at Golden Hour dusk
+    // with volumetric lighthouse god-ray, glowing hangar & smoking volcano framing the left half!
     loadSortie(0, true);
     forcedShot = true;
+    timeSec = 4.6;
     screen = 'end';
+    world.rings.forEach((r) => {
+      r.cleared = true;
+      r.group.visible = false;
+    });
+    const parkPos = runwayLocalToWorld(-4, 58);
+    state.x = parkPos.x;
+    state.y = RUNWAY.elevation + 2.15;
+    state.z = parkPos.z;
+    state.yaw = RUNWAY.headingRad - 0.52;
+    state.pitch = 0.04;
+    state.roll = 0;
+    state.speed = 0;
+    state.throttle = 0.18;
+    state.cargoCount = 2;
+    state.onRunway = true;
     state.ringsCleared = 12;
-    state.score = 7950;
+    state.score = 9680;
+    state.fuel = 60;
+    state.hull = 96;
+    state.elapsed = 102.4;
     state.ended = true;
-    state.endBadge = 'RANK S · PERFECT TOUCHDOWN';
+    state.endBadge = 'COURIER FLIGHT LOG · RANK S';
     state.endTitle = 'Mail Delivered!';
-    state.endReason = 'Beacon Bluff RWY 35 secured with 12/12 rings.';
+    state.endReason = 'Beacon Bluff RWY 35 secured · All 3 Archipelago Sorties stamped.';
     state.telemetry = {
       rating: 'PERFECT',
       grade: 'S',
-      sinkFpm: 215,
-      centerlineM: '1.8',
-      pitchDeg: '3.2',
-      speedKt: 62,
-      timeSec: '88.4',
-      fuelPct: 54,
-      hullPct: 100,
-      score: 7950,
-      fuelBonus: 432,
-      hullBonus: 600,
+      sinkFpm: 216,
+      centerlineM: '0.4',
+      pitchDeg: '3.1',
+      speedKt: 58,
+      timeSec: '102.4',
+      fuelPct: 60,
+      hullPct: 96,
+      score: 9680,
+      fuelBonus: 480,
+      hullBonus: 576,
+      stampsCompleted: 3,
     };
+    aircraft.update(state, timeSec, 'chase', true);
+    aircraft.group.updateMatrixWorld(true);
+    const camPos = runwayLocalToWorld(-20, 82);
+    const lookPt = runwayLocalToWorld(26, -34);
+    shotCamOverride = {
+      fov: 48,
+      pos: new THREE.Vector3(camPos.x, RUNWAY.elevation + 6.4, camPos.z),
+      look: new THREE.Vector3(lookPt.x, RUNWAY.elevation + 14.5, lookPt.z),
+    };
+    return;
   }
 }
 

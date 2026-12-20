@@ -28,6 +28,7 @@ export function createInitialFlightState(sortie) {
     elapsed: 0,
     ringsCleared: 0,
     dropsHit: 0,
+    cargoCount: 6,
     archBonusEarned: false,
     activeParcels: [],
     pitchInput: 0,
@@ -105,10 +106,19 @@ export function stepFlight(state, input, sortie, rings, drops, colliders, dt, ti
     state.boosting = false;
   }
 
-  // Attitude integration
+  // Attitude integration + weight-shedding agility (-70 kg/crate -> +18% climb, +16% roll)
   const grounded = state.onRunway || state.onWater;
+  const shedFrac = clamp((6 - (state.cargoCount ?? 6)) / 6, 0, 1);
+  const rollAgility = 1 + shedFrac * 0.16;
+  const climbAgility = 1 + shedFrac * 0.18;
+  const hullRollPull = !grounded && state.hull < 70 ? 0.075 * (1 - state.hull / 70) : 0;
+
   const rollSpeedScale = clamp(state.speed / 48, 0.45, 1.15);
-  state.roll = clamp(state.roll - state.rollInput * AIRCRAFT.rollRate * rollSpeedScale * dt, -AIRCRAFT.maxRollRad, AIRCRAFT.maxRollRad);
+  state.roll = clamp(
+    state.roll + (-state.rollInput * AIRCRAFT.rollRate * rollSpeedScale * rollAgility + hullRollPull) * dt,
+    -AIRCRAFT.maxRollRad,
+    AIRCRAFT.maxRollRad
+  );
   if (Math.abs(state.rollInput) < 0.04 && !grounded) {
     state.roll = damp(state.roll, 0, 2.1, dt);
   }
@@ -126,7 +136,7 @@ export function stepFlight(state, input, sortie, rings, drops, colliders, dt, ti
   const gePitchCushion = state.groundEffect * 0.14 * clamp(-state.pitch, 0, 0.4);
 
   state.pitch = clamp(
-    state.pitch + (state.pitchInput * AIRCRAFT.pitchRate - bankLiftDrop + gePitchCushion) * dt,
+    state.pitch + (state.pitchInput * AIRCRAFT.pitchRate * climbAgility - bankLiftDrop + gePitchCushion) * dt,
     -AIRCRAFT.maxPitchRad,
     AIRCRAFT.maxPitchRad
   );
@@ -141,10 +151,11 @@ export function stepFlight(state, input, sortie, rings, drops, colliders, dt, ti
   const yawRate = grounded ? state.yawInput * 0.85 : bankTurn + adverseYaw + state.yawInput * AIRCRAFT.rudderRate;
   state.yaw = wrapAngle(state.yaw + yawRate * dt);
 
-  // Energy-trading airspeed physics: dive accelerates, climb trades knots, quadratic drag + ground effect
+  // Energy-trading airspeed physics + damaged engine sputter (<40% hull)
   const targetMax = state.boosting || state.boostTimer > 0 ? AIRCRAFT.boostSpeed : AIRCRAFT.maxSpeed;
+  const sputterFactor = state.hull < 40 ? (Math.sin(timeSec * 29.0) > 0.2 ? 0.94 : 0.62) : 1.0;
   const thrustAccel = state.fuel > 0
-    ? state.throttle * (state.boosting ? 25.6 : 19.2) * (state.boosting ? 1.12 : 1.0)
+    ? state.throttle * (state.boosting ? 25.6 : 19.2) * (state.boosting ? 1.12 : 1.0) * (1 + shedFrac * 0.09) * sputterFactor
     : 0;
   const geDragFactor = 1 - state.groundEffect * 0.18;
   const surfaceDrag = state.onWater ? 0.012 * state.speed * state.speed : 0;
@@ -230,20 +241,23 @@ export function stepFlight(state, input, sortie, rings, drops, colliders, dt, ti
     }
   }
 
-  // ── Mail Drop parcel launch & ballistics (Sortie 2) ──
-  if (input.dropParcel && sortie.mode === 'drop') {
+  // ── Mail Drop parcel launch & ballistics (sheds -70 kg crate per drop from belly rack) ──
+  if (input.dropParcel) {
     input.dropParcel = false;
-    state.activeParcels.push({
-      x: state.x,
-      y: state.y - 2.0,
-      z: state.z,
-      vx: fx * state.speed * 0.45 + windX * 0.65,
-      vy: -6,
-      vz: fz * state.speed * 0.45 + windZ * 0.65,
-      age: 0,
-      done: false,
-    });
-    events.push({ type: 'drop', x: state.x, y: state.y - 2.0, z: state.z });
+    if ((state.cargoCount ?? 0) > 0) {
+      state.cargoCount = Math.max(0, (state.cargoCount ?? 6) - 1);
+      state.activeParcels.push({
+        x: state.x,
+        y: state.y - 2.0,
+        z: state.z,
+        vx: fx * state.speed * 0.45 + windX * 0.65,
+        vy: -6,
+        vz: fz * state.speed * 0.45 + windZ * 0.65,
+        age: 0,
+        done: false,
+      });
+      events.push({ type: 'drop', x: state.x, y: state.y - 2.0, z: state.z });
+    }
   }
   for (const p of state.activeParcels) {
     if (p.done) continue;

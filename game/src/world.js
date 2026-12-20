@@ -34,6 +34,14 @@ import {
   buildTerracottaCottageAsset,
   buildWindBoostRingAsset,
 } from './assets.js';
+import {
+  buildCliffWaterfallAndMist,
+  buildCoastalWindmill,
+  buildHarborCraneAndMarket,
+  buildJumpingDolphinPod,
+  buildSeagullFlock,
+  buildVolcanoPeakAndSmoke,
+} from './living.js';
 
 function smoothstep(edge0, edge1, x) {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
@@ -580,6 +588,27 @@ function buildBeaconBluffStructures(mats) {
   hangar.position.set(30, 0, 46);
   rwGroup.add(hangar);
 
+  // Weathered wooden fuel-crate & barrel cargo pad beside RWY 35 threshold (Sheet #04)
+  const thrPad = new THREE.Group();
+  thrPad.position.set(22, 0, 92);
+  const deckPlank = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.55, 6.2), mats.wood);
+  deckPlank.position.y = 0.25;
+  deckPlank.receiveShadow = true;
+  thrPad.add(deckPlank);
+  for (const [cx, cy, cz, cs] of [[-2.0, 1.35, -0.8, 1.85], [0.1, 1.35, -1.1, 1.65], [-1.0, 2.95, -0.9, 1.45]]) {
+    const cr = new THREE.Mesh(new THREE.BoxGeometry(cs, cs, cs), mats.crate);
+    cr.position.set(cx, cy, cz);
+    cr.castShadow = true;
+    thrPad.add(cr);
+  }
+  for (const [bx, bz] of [[2.3, 0.8], [2.5, -1.0]]) {
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.75, 10), mats.barrel);
+    br.position.set(bx, 1.35, bz);
+    br.castShadow = true;
+    thrPad.add(br);
+  }
+  rwGroup.add(thrPad);
+
   // Red-and-white Radio Beacon Mast with blinking obstruction lamp
   const radioGroup = new THREE.Group();
   radioGroup.position.set(46, 0, -24);
@@ -660,12 +689,17 @@ function buildBeaconBluffStructures(mats) {
     group,
     cottagePositions,
     beamPivot: lighthouse.beamPivot,
+    beamMat: lighthouse.beamMat,
+    portholeMats: lighthouse.portholeMats,
+    lanternMat: lighthouse.lanternMat,
     radarPivot: tower.radarPivot,
     windsockPivot,
     papiLamps,
     papiHalos,
     haloSprites,
     fuelHalo: pierAndBuoy.fuelHalo,
+    fuelGroup: pierAndBuoy.fuelGroup,
+    buoyBeaconMat: pierAndBuoy.buoyBeaconMat,
     radioLamp,
     sailboats,
     wakeMat,
@@ -792,9 +826,47 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
 
   root.add(buildJaggedHorizonIslands(preset, rng));
 
+  // V7.5 Living World Hero Landmarks & Archipelago Wildlife
+  const volcano = buildVolcanoPeakAndSmoke(preset);
+  volcano.group.position.set(275, -8, -1040);
+  root.add(volcano.group);
+
   const structures = buildBeaconBluffStructures(mats);
   root.add(structures.group);
   root.add(buildTerracedSeaArchAsset(mats));
+
+  // Whitewashed Coastal Windmill crowning the NW Beacon Bluff ridge opposite the Lighthouse
+  const windmill = buildCoastalWindmill(mats);
+  const wmPos = runwayLocalToWorld(-56, -74);
+  const wmY = getTerrainHeight(wmPos.x, wmPos.z);
+  windmill.group.position.set(wmPos.x, Math.max(20, wmY - 0.8), wmPos.z);
+  windmill.group.rotation.y = RUNWAY.headingRad + 0.32;
+  root.add(windmill.group);
+
+  // Layered Basalt Cliff Waterfall plunging into Beacon Bluff's western cove
+  const waterfall = buildCliffWaterfallAndMist(mats);
+  const wfPos = runwayLocalToWorld(-118, -30);
+  waterfall.group.position.set(wfPos.x, WATER_LEVEL, wfPos.z);
+  waterfall.group.rotation.y = -1.12;
+  root.add(waterfall.group);
+
+  // Wooden Harbor Cargo Jib Crane, Red-Cream Market Stall & Harbor Lantern
+  const harborLife = buildHarborCraneAndMarket(mats);
+  const hlX = FUEL_BUOY.x + 56;
+  const hlZ = FUEL_BUOY.z + 6;
+  harborLife.group.position.set(hlX, Math.max(WATER_LEVEL + 1.4, getTerrainHeight(hlX, hlZ) - 0.5), hlZ);
+  harborLife.group.rotation.y = -0.75;
+  root.add(harborLife.group);
+
+  // Articulated 9-Bird Coastal Seagull Flock & 3-Dolphin Leaping Lagoon Pod
+  const seagullFlock = buildSeagullFlock(9);
+  seagullFlock.group.position.set(62, 0, -105);
+  root.add(seagullFlock.group);
+
+  const dolphinPod = buildJumpingDolphinPod();
+  dolphinPod.group.position.set(-76, WATER_LEVEL, -64);
+  root.add(dolphinPod.group);
+
   root.add(buildEcosystem(rng, mats, structures.cottagePositions));
 
   const clouds = buildClouds(preset, rng);
@@ -810,7 +882,18 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
   root.add(birdSet.group);
 
   const colliders = buildObstacleColliders();
+  colliders.push({
+    label: 'Coastal Windmill',
+    type: 'cylinder',
+    x: wmPos.x,
+    z: wmPos.z,
+    yMin: Math.max(18, wmY - 2),
+    yMax: Math.max(20, wmY) + 21,
+    radius: 7.2,
+  });
   scene.add(root);
+
+  const duskFactor = preset.duskFactor ?? 0.35;
 
   return {
     root,
@@ -829,11 +912,38 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
       structures.wakeMat.uniforms.uTime.value = timeSec;
       cloudTimeUniform.value = timeSec;
 
-      structures.beamPivot.rotation.y = timeSec * 0.72;
+      // Adaptive dusk lighthouse volumetric god-rays, portholes & warm village window glow
+      structures.beamPivot.rotation.y = timeSec * 0.62;
+      if (structures.beamMat) structures.beamMat.uniforms.uDuskFactor.value = duskFactor;
+      const warmTint = new THREE.Color('#dfe4ea').lerp(new THREE.Color('#ffda7a'), Math.max(0.32, duskFactor));
+      mats.warmGlow.color.copy(warmTint);
+      if (structures.portholeMats) {
+        for (const pm of structures.portholeMats) pm.color.copy(warmTint);
+      }
+
       structures.radarPivot.rotation.y = timeSec * 1.45;
       const windRad = (sortieObj.windDirDeg * Math.PI) / 180;
+      const windTilt = clamp(sortieObj.windSpeedKt / 16, 0.25, 1.0);
       structures.windsockPivot.rotation.y = windRad + Math.sin(timeSec * 4.5) * 0.12;
+      structures.windsockPivot.rotation.z = -(1 - windTilt) * 0.45 + Math.sin(timeSec * 6.2) * 0.08;
+
       structures.fuelHalo.rotation.z = timeSec * 0.9;
+      if (structures.fuelGroup) {
+        structures.fuelGroup.position.y = WATER_LEVEL + 1.45 + Math.sin(timeSec * 2.1) * 0.35;
+        structures.fuelGroup.rotation.z = Math.sin(timeSec * 1.6) * 0.06;
+      }
+      if (structures.buoyBeaconMat) {
+        const buoyPulse = Math.sin(timeSec * 3.8) > -0.15;
+        structures.buoyBeaconMat.color.set(buoyPulse ? '#ffd452' : '#6e4516');
+      }
+
+      // Deterministic updates for all V7.5 Living Landmarks & Wildlife
+      volcano.update(timeSec, Math.sin(windRad) * 0.9, Math.cos(windRad) * 0.5);
+      waterfall.update(timeSec, camera);
+      windmill.update(timeSec, sortieObj.windSpeedKt, duskFactor);
+      harborLife.update(timeSec, duskFactor);
+      seagullFlock.update(timeSec);
+      dolphinPod.update(timeSec);
 
       const blink = Math.sin(timeSec * 4.4) > 0.1;
       structures.radioLamp.material.color.set(blink ? '#ff3b30' : '#4a1410');
@@ -848,6 +958,7 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
         sb.group.position.set(bx, WATER_LEVEL + 0.8 + Math.sin(timeSec * 1.9 + r.phase) * 0.2, bz);
         sb.group.rotation.y = Math.atan2(-vx, -vz);
         sb.group.rotation.z = Math.sin(timeSec * 1.5 + r.phase) * 0.05;
+        if (sb.sailRig) sb.sailRig.rotation.y = Math.sin(timeSec * 1.8 + r.phase) * 0.08;
       }
 
       const whiteCount = clamp(Math.round((glideslopeDeg - 1.5) / 1.1), 0, 4);

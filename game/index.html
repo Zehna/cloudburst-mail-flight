@@ -706,24 +706,51 @@
   }
   .btn-play:hover { transform: translateY(-2px); filter: brightness(1.08); }
 
-  /* Debrief / Landing / Crash Modal */
+  /* Courier Flight Log Debrief Modal (right-docked so parked Kestrel M-4 + lighthouse shine on left!) */
   .debrief-wrap {
     position: absolute;
     inset: 0;
     display: flex;
     align-items: center;
-    justify-content: center;
-    background: rgba(6, 14, 24, 0.36);
+    justify-content: flex-end;
+    padding: 24px 44px;
+    background: linear-gradient(90deg, rgba(6, 14, 24, 0.04) 0%, rgba(6, 14, 24, 0.16) 48%, rgba(6, 14, 24, 0.52) 100%);
     pointer-events: auto;
   }
   .debrief-card {
-    width: min(460px, 92vw);
-    padding: 22px 24px;
+    width: min(448px, 92vw);
+    padding: 20px 22px;
     border-color: var(--gold-line);
-    background: rgba(8, 20, 36, 0.88);
+    background: rgba(8, 20, 36, 0.86);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 224, 148, 0.25);
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
+  }
+  .debrief-stamps {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .stamp-pill {
+    padding: 5px 6px;
+    border-radius: 7px;
+    border: 1px dashed rgba(245, 185, 66, 0.48);
+    background: rgba(245, 185, 66, 0.10);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-align: center;
+    color: var(--gold-bright);
+    text-transform: uppercase;
+  }
+  .stamp-pill.done {
+    border-style: solid;
+    border-color: rgba(68, 217, 138, 0.62);
+    background: rgba(68, 217, 138, 0.14);
+    color: #9af4c3;
   }
   .debrief-badge {
     display: inline-block;

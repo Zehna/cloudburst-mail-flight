@@ -318,7 +318,9 @@ export function createCloudMaterial(preset) {
 }
 
 /**
- * Soft additive volumetric amber lighthouse beam cone shader.
+ * True Volumetric God-Ray GLSL lighthouse beam shader (v7.5):
+ * Fresnel silhouette fade pow(facing, 2.2) x axial falloff pow(1 - dist, 1.55) x dusk intensity,
+ * producing silky atmospheric light shafts with zero hard cone edges.
  */
 export function createBeaconBeamMaterial() {
   return new THREE.ShaderMaterial({
@@ -327,25 +329,38 @@ export function createBeaconBeamMaterial() {
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     uniforms: {
-      uColor: { value: new THREE.Color('#ffd980') },
+      uColor: { value: new THREE.Color('#ffda7a') },
+      uDuskFactor: { value: 0.45 },
     },
     vertexShader: /* glsl */ `
-      varying vec2 vUv;
+      varying float vAxial;
       varying vec3 vNormalV;
+      varying vec3 vViewPos;
       void main() {
-        vUv = uv;
+        // Cone apex is at origin (vUv.y = 1), wide mouth at far end (vUv.y = 0)
+        vAxial = 1.0 - clamp(uv.y, 0.0, 1.0);
         vNormalV = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        gl_Position = projectionMatrix * mvPos;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor;
-      varying vec2 vUv;
+      uniform float uDuskFactor;
+      varying float vAxial;
       varying vec3 vNormalV;
+      varying vec3 vViewPos;
       void main() {
-        float fade = pow(clamp(vUv.y, 0.0, 1.0), 1.45);
-        float edge = pow(abs(vNormalV.z), 0.65);
-        gl_FragColor = vec4(uColor, fade * edge * 0.28);
+        vec3 viewDir = normalize(vViewPos);
+        float facing = abs(dot(normalize(vNormalV), viewDir));
+        float edgeSoft = pow(clamp(facing, 0.0, 1.0), 2.2);
+        float axialFade = pow(clamp(1.0 - vAxial, 0.0, 1.0), 1.55) * smoothstep(0.0, 0.06, vAxial);
+        float intensity = mix(0.24, 0.62, clamp(uDuskFactor, 0.0, 1.0));
+        float alpha = edgeSoft * axialFade * intensity;
+        if (alpha < 0.004) discard;
+        vec3 beamCol = mix(uColor, vec3(1.0, 0.96, 0.84), pow(1.0 - vAxial, 2.2) * 0.45);
+        gl_FragColor = vec4(beamCol, alpha);
       }
     `,
   });
@@ -397,6 +412,42 @@ export function createKelvinWakeMaterial() {
 
         vec3 col = mix(vec3(0.76, 0.96, 0.98), vec3(0.98, 0.995, 1.0), clamp(arm + centerFoam, 0.0, 1.0));
         gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+}
+
+/**
+ * Animated cascading basalt cliff waterfall shader (scrolling turquoise core + bright foam ribbons).
+ */
+export function createWaterfallFlowMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        float edgeMask = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+        float flow1 = sin(vUv.x * 26.0 + sin(vUv.y * 8.0 + uTime * 3.8) * 1.4) * 0.5 + 0.5;
+        float flow2 = sin((vUv.y * 16.0 + uTime * 5.2) + vUv.x * 9.0) * 0.5 + 0.5;
+        float foam = smoothstep(0.45, 0.92, flow1 * 0.58 + flow2 * 0.42);
+        float splashBase = smoothstep(0.24, 0.0, vUv.y);
+        float crestFoam = smoothstep(0.84, 1.0, vUv.y);
+        vec3 col = mix(vec3(0.22, 0.74, 0.82), vec3(0.95, 0.99, 1.0), clamp(foam * 0.75 + splashBase * 0.65 + crestFoam * 0.55, 0.0, 1.0));
+        float alpha = edgeMask * (0.72 + foam * 0.22 + splashBase * 0.15);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.94));
       }
     `,
   });

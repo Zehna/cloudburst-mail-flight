@@ -240,18 +240,19 @@ export class FlightHUD {
         </div>
       </div>
 
-      <!-- Debrief / Landing / Crash Modal (with S/A/B/C rating badge) -->
+      <!-- Courier Flight Log Debrief Modal (with S/A/B/C rating badge & 3 Sortie Stamps) -->
       <div id="debrief-layer" class="debrief-wrap hidden">
         <div class="debrief-card glass-pill">
           <div class="debrief-head-row">
             <div>
-              <span id="deb-badge" class="debrief-badge">TOUCHDOWN</span>
+              <span id="deb-badge" class="debrief-badge">COURIER FLIGHT LOG</span>
               <h2 id="deb-title" class="debrief-title" style="margin-top:6px">Mail Delivered!</h2>
             </div>
             <div id="deb-grade" class="debrief-grade">S</div>
           </div>
           <p id="deb-reason" class="debrief-reason"></p>
           <div id="deb-grid" class="debrief-grid"></div>
+          <div id="deb-stamps" class="debrief-stamps"></div>
           <div class="debrief-btns">
             <button id="btn-deb-menu" class="btn-secondary">SORTIES</button>
             <button id="btn-deb-retry" class="btn-secondary">FLY AGAIN</button>
@@ -316,6 +317,7 @@ export class FlightHUD {
       debGrade: this.root.querySelector('#deb-grade'),
       debReason: this.root.querySelector('#deb-reason'),
       debGrid: this.root.querySelector('#deb-grid'),
+      debStamps: this.root.querySelector('#deb-stamps'),
       btnDebMenu: this.root.querySelector('#btn-deb-menu'),
       btnDebRetry: this.root.querySelector('#btn-deb-retry'),
       btnDebNext: this.root.querySelector('#btn-deb-next'),
@@ -658,14 +660,26 @@ export class FlightHUD {
       this.el.debGrade.textContent = t.grade || (isCrash ? 'C' : 'A');
       this.el.debGrade.classList.toggle('crash', isCrash);
       this.el.debReason.textContent = state.endReason || '';
+      const sinkMs = (t.sinkFpm / 196.85).toFixed(1);
+      const totalSec = Math.round(parseFloat(t.timeSec) || 0);
+      const timeFmt = `${String(Math.floor(totalSec / 60)).padStart(2, '0')}:${String(totalSec % 60).padStart(2, '0')}`;
       this.el.debGrid.innerHTML = [
-        ['SCORE', t.score.toLocaleString()],
-        ['SINK RATE', `${t.sinkFpm} FPM`],
+        ['TOTAL SCORE', t.score.toLocaleString()],
+        ['SINK RATE', `-${sinkMs} M/S`],
         ['CENTERLINE', `${t.centerlineM} M`],
-        ['SPEED / PITCH', `${t.speedKt} KT · ${t.pitchDeg}°`],
-        ['FUEL / HULL', `${t.fuelPct}% · ${t.hullPct}%`],
-        ['SORTIE TIME', `${t.timeSec} S`],
+        ['SORTIE TIME', timeFmt],
+        ['FUEL BONUS', `+${t.fuelBonus ?? Math.round(t.fuelPct * 8)}`],
+        ['HULL INTEGRITY', `${t.hullPct}%`],
       ].map(([k, v]) => `<div class="debrief-cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+      const completedCount = t.stampsCompleted ?? (isCrash ? sortie.id : sortie.id + 1);
+      const stampNames = ['01 REEF RINGS', '02 MAIL DROP', '03 SQUALL RUN'];
+      this.el.debStamps.innerHTML = stampNames
+        .map((lbl, idx) => {
+          const done = idx < completedCount;
+          return `<div class="stamp-pill ${done ? 'done' : ''}">${lbl} ${done ? '✓' : '·'}</div>`;
+        })
+        .join('');
     }
   }
 }

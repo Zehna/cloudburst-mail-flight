@@ -45,6 +45,7 @@ const REQUIRED_OFFLINE_FILES = [
   'game/src/physics.js',
   'game/src/world.js',
   'game/src/assets.js',
+  'game/src/living.js',
   'game/src/aircraft.js',
   'game/src/textures.js',
   'game/src/shaders.js',

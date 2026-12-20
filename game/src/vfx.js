@@ -216,9 +216,9 @@ export class FlightVFX {
     this.leftRibbon.mesh.material.opacity = state.boostTimer > 0 ? 0.62 : 0.36;
     this.rightRibbon.mesh.material.opacity = this.leftRibbon.mesh.material.opacity;
 
-    // Progressive hull damage smoke (white steam < 60%, dark charcoal < 30%)
-    if (state.hull < 60 && !state.ended && Math.random() < dt * (state.hull < 30 ? 22 : 12)) {
-      const dark = state.hull < 30;
+    // Progressive hull damage smoke (white steam < 60%, dark charcoal engine smoke < 40%)
+    if (state.hull < 60 && !state.ended && Math.random() < dt * (state.hull < 40 ? 24 : 12)) {
+      const dark = state.hull < 40;
       this.spawnPuff(
         state.x, state.y, state.z,
         (Math.random() - 0.5) * 2.5,
@@ -273,23 +273,45 @@ export class FlightVFX {
       this.rainLines.position.set(state.x, state.y - ((timeSec * 85) % 45), state.z);
     }
 
-    // Sync dropped mail sacks + cream parachutes
+    // Sync dropped strapped mail crates + 4 shroud lines + striped vermilion-cream parachutes
     const aliveIds = new Set();
     for (const p of state.activeParcels) {
       aliveIds.add(p);
       let m = this.parcelMeshes.get(p);
       if (!m) {
         m = new THREE.Group();
-        const sack = new THREE.Mesh(
-          new THREE.BoxGeometry(1.4, 1.0, 1.8),
-          new THREE.MeshStandardMaterial({ color: '#c48f4d', roughness: 0.85 })
+        const crate = new THREE.Mesh(
+          new THREE.BoxGeometry(1.5, 1.15, 1.5),
+          new THREE.MeshStandardMaterial({ color: '#b87d44', roughness: 0.86 })
         );
-        const chute = new THREE.Mesh(
-          new THREE.SphereGeometry(2.6, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
-          new THREE.MeshStandardMaterial({ color: '#fff8ea', side: THREE.DoubleSide, roughness: 0.75 })
+        const strap = new THREE.Mesh(
+          new THREE.BoxGeometry(1.58, 0.22, 1.58),
+          new THREE.MeshStandardMaterial({ color: '#4d321c', roughness: 0.90 })
         );
-        chute.position.y = 3.6;
-        m.add(sack, chute);
+        m.add(crate, strap);
+
+        // 4 shroud cords connecting crate corners to parachute canopy rim
+        const cordMat = new THREE.MeshBasicMaterial({ color: '#e8dfc8' });
+        for (const [cx, cz] of [[-0.65, -0.65], [0.65, -0.65], [-0.65, 0.65], [0.65, 0.65]]) {
+          const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.6, 4), cordMat);
+          cord.position.set(cx * 1.4, 2.1, cz * 1.4);
+          cord.rotation.z = -cx * 0.42;
+          cord.rotation.x = cz * 0.42;
+          m.add(cord);
+        }
+
+        // Striped vermilion-cream ribbed parachute dome (6 gore panels)
+        const redGore = new THREE.MeshStandardMaterial({ color: '#d8452c', side: THREE.DoubleSide, roughness: 0.78 });
+        const creamGore = new THREE.MeshStandardMaterial({ color: '#fdf5e4', side: THREE.DoubleSide, roughness: 0.78 });
+        const step = (Math.PI * 2) / 6;
+        for (let g = 0; g < 6; g++) {
+          const gore = new THREE.Mesh(
+            new THREE.SphereGeometry(2.85, 5, 6, g * step, step, 0, Math.PI * 0.48),
+            g % 2 === 0 ? redGore : creamGore
+          );
+          gore.position.y = 3.55;
+          m.add(gore);
+        }
         this.group.add(m);
         this.parcelMeshes.set(p, m);
       }
