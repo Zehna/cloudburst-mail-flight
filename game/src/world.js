@@ -9,6 +9,8 @@ import { FUEL_BUOY, ISLAND_SPECS, RUNWAY, SEA_ARCH, WATER_LEVEL } from './config
 import { clamp, createRng, fbm2D, lerp } from './random.js';
 import {
   createApronTexture,
+  createConcretePortTextures,
+  createParisCobbleTextures,
   createRunwayTextures,
   createSoftParticleTexture,
   createTerrainGrainTextures,
@@ -69,11 +71,139 @@ export function runwayLocalToWorld(u, v) {
   };
 }
 
+let activeMapId = 'tropics';
+
+export function setActiveMapId(mapId) {
+  activeMapId = mapId || 'tropics';
+}
+
+export function getActiveMapId() {
+  return activeMapId;
+}
+
 /**
- * Single-source-of-truth terrain height with domain-warped irregular headlands,
- * quantized volcanic cliff terracing, carved lagoon coves, and flat RWY 35 mesa.
+ * Single-source-of-truth terrain height branched cleanly by active World Map so every theater
+ * has its own authentic geography (Tropics Archipelago, Japan Bay, Continental Paris Seine,
+ * and U-shaped Glaciated Alpine Fjord) — ZERO shared template islands!
  */
-export function getTerrainHeight(x, z) {
+export function getTerrainHeight(x, z, mapOverride = null) {
+  const mode = mapOverride || activeMapId;
+  const { u, v } = worldToRunwayLocal(x, z);
+
+  // ── MAP 02: JAPAN BAY & KYOTO COAST (Suruga Bay + Crescent Kyoto Peninsula + Outer Shrine Isle) ──
+  if (mode === 'japan') {
+    let h = -6.5;
+    const warp = (fbm2D(x * 0.0045 + 3.2, z * 0.0045 - 6.1, 3, 71) - 0.5) * 42;
+    // Main Kyoto Crescent Peninsula (v <= 108; open calm bay on South v > 108 for Floating O-Torii!)
+    const penDistU = Math.max(0, Math.abs(u + 15) - (132 + warp * 0.55));
+    const penDistV = v > 106 ? (v - 106) : Math.max(0, (-275 - v));
+    const penR = Math.hypot(penDistU, penDistV);
+    if (penR < 58) {
+      const cliff = 1 - smoothstep(0, 52, penR);
+      const hill = fbm2D(x * 0.007, z * 0.007, 3, 91);
+      // Terraced Kyoto hills rise gently behind the bay in NW & NE, stay flat across harbor runway & Machiya terrace
+      const backLift = smoothstep(-35, -165, v) * 26 + smoothstep(62, 128, Math.abs(u)) * 12;
+      let ph = lerp(-6.5, RUNWAY.elevation + backLift * (0.6 + hill * 0.6), smoothstep(0.05, 0.36, cliff));
+      // Engineer flat RWY 35 + Higashiyama Machiya terrace + Pagoda stone terrace
+      if (Math.abs(u) < 92 && v > -135 && v < 102) {
+        const flatMask = (1 - smoothstep(72, 92, Math.abs(u))) * (1 - smoothstep(88, 102, v)) * (1 - smoothstep(-115, -135, v));
+        ph = lerp(ph, RUNWAY.elevation - 0.16, flatMask);
+      }
+      if (ph > h) h = ph;
+    }
+
+    // Outer Eastern Volcanic Shrine Island (u in [+325, +545]) anchoring East end of Red Bay Suspension Bridge!
+    const eastU = (u - 435) / 115;
+    const eastV = (v - 40) / 145;
+    const eastR = Math.hypot(eastU, eastV) + (fbm2D(x * 0.006, z * 0.006, 2, 131) - 0.5) * 0.22;
+    if (eastR < 1.15) {
+      const f = clamp(1 - eastR / 1.12, 0, 1);
+      const s = f * f * (3 - 2 * f);
+      const eh = lerp(-6.5, 48 + fbm2D(x * 0.01, z * 0.01, 3, 41) * 18, s);
+      if (eh > h) h = eh;
+    }
+
+    // Western rocky Kyoto headland flanking outer harbor bay (u < -265)
+    const westU = (u + 340) / 120;
+    const westV = (v - 25) / 160;
+    const westR = Math.hypot(westU, westV);
+    if (westR < 1.15) {
+      const f = clamp(1 - westR / 1.12, 0, 1);
+      const wh = lerp(-6.5, 44 * f * f * (3 - 2 * f), smoothstep(0.04, 0.35, f));
+      if (wh > h) h = wh;
+    }
+    return h;
+  }
+
+  // ── MAP 03: PARIS SEINE HORIZON (Continuous Flat Urban Limestone Plateau + Winding River Seine!) ──
+  if (mode === 'paris') {
+    // Graceful winding River Seine curving along the West bank (-148m) and sweeping behind Champ de Mars (v ~ -235m)
+    const westRiverCenterU = -148 + Math.sin(v * 0.0045) * 34;
+    const dWestRiver = Math.abs(u - westRiverCenterU);
+    const northRiverCenterV = -235 + Math.sin(u * 0.0038) * 28;
+    const dNorthRiver = Math.abs(v - northRiverCenterV);
+
+    // Carved vertical limestone quay embankments dropping cleanly into River Seine (width ~92m)
+    const inWestRiver = 1 - smoothstep(42, 54, dWestRiver);
+    const inNorthRiver = 1 - smoothstep(44, 58, dNorthRiver);
+    let riverCut = Math.max(inWestRiver, inNorthRiver);
+
+    // Île de la Cité — elongated stone-walled river island right inside the Seine for Notre-Dame!
+    const ileU = (u - (westRiverCenterU + 2)) / 24;
+    const ileV = (v - 12) / 68;
+    if (Math.hypot(ileU, ileV) < 1.0) {
+      riverCut *= smoothstep(0.82, 1.0, Math.hypot(ileU, ileV));
+    }
+
+    // Continuous flat Parisian urban datum (y = 28m everywhere on land -> ZERO buildings sinking into hills!)
+    let h = lerp(RUNWAY.elevation - 0.16, -4.2, riverCut);
+
+    // Distant Montmartre northern hilltop rising gently far north of the Seine (v < -410)
+    const montR = Math.hypot((u + 120) / 210, (v + 560) / 180);
+    if (montR < 1.0 && riverCut < 0.05) {
+      const mf = 1 - montR;
+      h += mf * mf * (3 - 2 * mf) * 34;
+    }
+    return h;
+  }
+
+  // ── MAP 04: COASTAL METROPOLIS & ALPINE FJORD (Deep U-Shaped Fjord + Flat Concrete Peninsula + Glacial West Wall) ──
+  if (mode === 'fjord') {
+    // Deep U-shaped sapphire Fjord channel occupies u in [-192, -34] and curves across the north narrows (v < -126)
+    const eastEdge = -34 + Math.sin(v * 0.006) * 8;
+    const westEdge = -196 + Math.sin(v * 0.005 + 1.2) * 18;
+    const northNarrows = -126 + Math.sin(u * 0.007) * 10;
+
+    // East Harbor & Metropolis Peninsula (flat engineered concrete city datum y = 28m!)
+    const onEastPen = smoothstep(eastEdge - 10, eastEdge + 6, u) * smoothstep(northNarrows - 12, northNarrows + 8, v);
+    let h = lerp(-7.5, RUNWAY.elevation - 0.16, onEastPen);
+
+    // Subtle rising pine foothills far behind downtown (u > 235)
+    if (u > 235 && onEastPen > 0.5) {
+      const ridge = fbm2D(x * 0.006, z * 0.006, 3, 61);
+      h += smoothstep(235, 420, u) * (58 + ridge * 64);
+    }
+
+    // Towering West Glaciated Alpine Fjord Wall rising steeply straight out of deep fjord water (u < westEdge)
+    if (u < westEdge + 18) {
+      const cliffRise = smoothstep(westEdge + 18, westEdge - 58, u);
+      const ridgeNoise = fbm2D(x * 0.0052 + 4.1, z * 0.0052 - 2.3, 4, 83);
+      const crag = 1.0 - Math.abs(ridgeNoise * 2.0 - 1.0);
+      const westH = lerp(-7.5, 145 + crag * 135, cliffRise);
+      if (westH > h) h = westH;
+    }
+
+    // Northern Fjord Headland beyond the 260m Orange Suspension Bridge (v < -255)
+    if (v < -255) {
+      const northRise = smoothstep(-255, -365, v);
+      const nNoise = fbm2D(x * 0.0048, z * 0.0048, 4, 107);
+      const northH = lerp(-7.5, 115 + nNoise * 135, northRise);
+      if (northH > h) h = northH;
+    }
+    return h;
+  }
+
+  // ── MAP 01: SUNLIT CORAL ARCHIPELAGO (Original Beacon Bluff Volcanic Islands) ──
   let h = -8;
   // Shared low-frequency domain warp breaks smooth elliptical island outlines into dramatic headlands
   const warpX = (fbm2D(x * 0.0055 + 7.1, z * 0.0055 - 3.4, 3, 55) - 0.5) * 0.34;
@@ -115,7 +245,6 @@ export function getTerrainHeight(x, z) {
         ih = lerp(ih, (Math.floor(q) + smoothstep(0.20, 0.84, q - Math.floor(q))) * 6.5, 0.65);
       }
 
-      const { u, v } = worldToRunwayLocal(x, z);
       const halfW = RUNWAY.width * 0.5 + 24;
       const halfL = RUNWAY.length * 0.5 + 26;
       const bu = Math.max(0, Math.abs(u) - halfW);
@@ -678,9 +807,9 @@ function buildBeaconBluffStructures(mats, isTropics = true) {
     });
   }
 
-  // Harbor Pier + Cargo Crates + Fuel Buoy
-  const pierAndBuoy = buildHarborPierAndFuelBuoyAsset(mats);
-  group.add(pierAndBuoy.group);
+  // Harbor Pier + Cargo Crates + Fuel Buoy (Tropics Beacon Bluff harbor only!)
+  const pierAndBuoy = isTropics ? buildHarborPierAndFuelBuoyAsset(mats) : null;
+  if (pierAndBuoy) group.add(pierAndBuoy.group);
 
   // 3 Cruising Twin-Sail Boats with Kelvin V-Wakes (Tropics lagoon fleet)
   const wakeMat = createKelvinWakeMaterial();
@@ -712,16 +841,125 @@ function buildBeaconBluffStructures(mats, isTropics = true) {
     papiLamps,
     papiHalos,
     haloSprites,
-    fuelHalo: pierAndBuoy.fuelHalo,
-    fuelGroup: pierAndBuoy.fuelGroup,
-    buoyBeaconMat: pierAndBuoy.buoyBeaconMat,
+    fuelHalo: pierAndBuoy ? pierAndBuoy.fuelHalo : null,
+    fuelGroup: pierAndBuoy ? pierAndBuoy.fuelGroup : null,
+    buoyBeaconMat: pierAndBuoy ? pierAndBuoy.buoyBeaconMat : null,
     radioLamp,
     sailboats,
     wakeMat,
   };
 }
 
-function buildClouds(preset, rng) {
+/**
+ * Dedicated Regional Terrain Mesh Builder (v9) — builds completely distinct geography,
+ * material textures, and biome vertex colors for Japan Bay, Continental Paris Seine, and Alpine Fjord.
+ */
+function buildRegionalTerrainMesh(mapId, terrainTex) {
+  const span = 1950;
+  const seg = 112;
+  const geom = new THREE.PlaneGeometry(span, span, seg, seg);
+  geom.rotateX(-Math.PI * 0.5);
+
+  const pos = geom.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const col = new THREE.Color();
+
+  // Regional biome palettes (zero shared tropical colors!)
+  const pParisStone = new THREE.Color('#cfc3ad');
+  const pParisQuay = new THREE.Color('#9a8f7d');
+  const pParisPark = new THREE.Color('#5a7e4a');
+  const pParisMont = new THREE.Color('#688454');
+
+  const pJapanStone = new THREE.Color('#77726a');
+  const pJapanMoss = new THREE.Color('#4c7b48');
+  const pJapanCedar = new THREE.Color('#345e3c');
+  const pJapanCliff = new THREE.Color('#5a534d');
+
+  const pFjordConcrete = new THREE.Color('#646d78');
+  const pFjordWall = new THREE.Color('#3c4754');
+  const pFjordMoss = new THREE.Color('#335742');
+  const pFjordSnow = new THREE.Color('#eef4f9');
+
+  for (let i = 0; i < pos.count; i++) {
+    const wx = RUNWAY.x + pos.getX(i);
+    const wz = RUNWAY.z + pos.getZ(i);
+    const wy = getTerrainHeight(wx, wz, mapId);
+    pos.setXYZ(i, wx, wy, wz);
+
+    const { u, v } = worldToRunwayLocal(wx, wz);
+    const patch = fbm2D(wx * 0.018, wz * 0.018, 3, 29);
+
+    if (mapId === 'paris') {
+      if (wy < 22) {
+        // Carved limestone Seine river quay embankment walls
+        col.copy(pParisQuay).multiplyScalar(0.85 + patch * 0.22);
+      } else if (wy > 34) {
+        // Distant Montmartre green garden slope
+        col.copy(pParisMont).lerp(pParisStone, 0.28);
+      } else if (Math.abs(u) > 20 && Math.abs(u) < 40 && v > -135 && v < 85) {
+        // Formal manicured Champ de Mars parterre strips flanking central avenue
+        col.copy(pParisPark).multiplyScalar(0.92 + patch * 0.14);
+      } else {
+        // Continuous Parisian limestone cobblestone boulevards & city blocks
+        col.copy(pParisStone).multiplyScalar(0.92 + patch * 0.14);
+      }
+    } else if (mapId === 'fjord') {
+      if (wy < 16) {
+        col.copy(pFjordWall).multiplyScalar(0.85 + patch * 0.20);
+      } else if (wy > 125) {
+        // Snow-dusted glaciated upper fjord ridges
+        const sn = smoothstep(125, 185, wy + (patch - 0.5) * 35);
+        col.copy(pFjordWall).lerp(pFjordSnow, sn);
+      } else if (u > 18 && u < 245 && v > -122 && v < 195 && wy < 32) {
+        // Engineered Harbor & Downtown concrete city terrace (ZERO green grass under skyscrapers!)
+        col.copy(pFjordConcrete).multiplyScalar(0.90 + patch * 0.16);
+      } else if (wy > 42) {
+        col.copy(pFjordWall).lerp(pFjordMoss, 0.45 * patch);
+      } else {
+        col.copy(pFjordMoss).lerp(pFjordWall, 0.25);
+      }
+    } else {
+      // Japan Bay & Kyoto Coast: stepped Edo ishigaki coastal granite + Kyoto cedar-moss hills
+      const n = getTerrainNormal(wx, wz);
+      if (wy < 6.0 || n.ny < 0.78) {
+        col.copy(pJapanCliff).lerp(pJapanStone, patch);
+      } else if (Math.abs(u) < 76 && v > -115 && v < 96) {
+        col.copy(pJapanStone).lerp(pJapanMoss, 0.45 + patch * 0.25);
+      } else {
+        col.copy(pJapanCedar).lerp(pJapanMoss, patch);
+      }
+    }
+
+    colors[i * 3] = col.r;
+    colors[i * 3 + 1] = col.g;
+    colors[i * 3 + 2] = col.b;
+  }
+
+  geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geom.computeVertexNormals();
+
+  let mapPair = terrainTex;
+  if (mapId === 'paris') mapPair = createParisCobbleTextures();
+  else if (mapId === 'fjord') mapPair = createConcretePortTextures();
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    map: mapPair.map,
+    bumpMap: mapPair.bumpMap,
+    bumpScale: mapId === 'paris' ? 0.35 : 0.48,
+    roughness: 0.94,
+    metalness: 0.0,
+    flatShading: mapId === 'fjord',
+    envMapIntensity: 0.22,
+  });
+
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+  return mesh;
+}
+
+function buildClouds(preset, rng, altBoost = 0) {
   const group = new THREE.Group();
   const matCloud = createCloudMaterial(preset);
   const puffGeom = new THREE.IcosahedronGeometry(1, 2);
@@ -729,9 +967,9 @@ function buildClouds(preset, rng) {
   const puffTransforms = [];
 
   const decks = [
-    { dist: 460, alt: 138, spread: 24, count: 9, scale: 0.85 },
-    { dist: 840, alt: 235, spread: 38, count: 10, scale: 1.15 },
-    { dist: 1240, alt: 305, spread: 44, count: 9, scale: 1.38 },
+    { dist: 520, alt: 148 + altBoost, spread: 22, count: 8, scale: 0.85 },
+    { dist: 880, alt: 242 + altBoost, spread: 34, count: 9, scale: 1.15 },
+    { dist: 1280, alt: 315 + altBoost, spread: 40, count: 9, scale: 1.38 },
   ];
   for (const r of decks) {
     for (let i = 0; i < r.count; i++) {
@@ -818,6 +1056,7 @@ function buildSeabirds(rng) {
 }
 
 export function buildWorld(scene, preset, sortie, seed = 1, mapId = 'tropics') {
+  setActiveMapId(mapId);
   const isTropics = mapId === 'tropics';
   const rng = createRng(seed * 7919 + sortie.id * 97 + 13);
   const root = new THREE.Group();
@@ -830,17 +1069,24 @@ export function buildWorld(scene, preset, sortie, seed = 1, mapId = 'tropics') {
   const skyMat = createSkyDomeMaterial(preset);
   root.add(new THREE.Mesh(new THREE.SphereGeometry(2800, 32, 20), skyMat));
 
-  const oceanMat = createOceanMaterial(ISLAND_SPECS, preset);
+  // Only Tropics passes ISLAND_SPECS into ocean foam halos (zero phantom beach rings in Seine/Fjord/Kyoto!)
+  const oceanIslands = isTropics
+    ? ISLAND_SPECS
+    : Array.from({ length: 8 }, () => ({ x: 99999, z: 99999, rx: 1, rz: 1 }));
+  const oceanMat = createOceanMaterial(oceanIslands, preset);
   const ocean = new THREE.Mesh(new THREE.PlaneGeometry(5200, 5200, 72, 72), oceanMat);
   ocean.rotation.x = -Math.PI * 0.5;
   ocean.position.y = WATER_LEVEL;
   root.add(ocean);
 
-  for (const isl of ISLAND_SPECS) {
-    root.add(buildIslandMesh(isl, terrainMat));
+  if (isTropics) {
+    for (const isl of ISLAND_SPECS) {
+      root.add(buildIslandMesh(isl, terrainMat));
+    }
+    root.add(buildJaggedHorizonIslands(preset, rng));
+  } else {
+    root.add(buildRegionalTerrainMesh(mapId, terrainTex));
   }
-
-  root.add(buildJaggedHorizonIslands(preset, rng));
 
   const structures = buildBeaconBluffStructures(mats, isTropics);
   root.add(structures.group);
@@ -915,7 +1161,8 @@ export function buildWorld(scene, preset, sortie, seed = 1, mapId = 'tropics') {
   seagullFlock.group.position.set(62, 0, -105);
   root.add(seagullFlock.group);
 
-  const clouds = buildClouds(preset, rng);
+  const cloudAltBoost = mapId === 'fjord' ? 95 : mapId === 'paris' ? 68 : mapId === 'japan' ? 42 : 0;
+  const clouds = buildClouds(preset, rng, cloudAltBoost);
   root.add(clouds.group);
 
   const ringSet = buildRings(sortie);
@@ -964,7 +1211,7 @@ export function buildWorld(scene, preset, sortie, seed = 1, mapId = 'tropics') {
       structures.windsockPivot.rotation.y = windRad + Math.sin(timeSec * 4.5) * 0.12;
       structures.windsockPivot.rotation.z = -(1 - windTilt) * 0.45 + Math.sin(timeSec * 6.2) * 0.08;
 
-      structures.fuelHalo.rotation.z = timeSec * 0.9;
+      if (structures.fuelHalo) structures.fuelHalo.rotation.z = timeSec * 0.9;
       if (structures.fuelGroup) {
         structures.fuelGroup.position.y = WATER_LEVEL + 1.45 + Math.sin(timeSec * 2.1) * 0.35;
         structures.fuelGroup.rotation.z = Math.sin(timeSec * 1.6) * 0.06;

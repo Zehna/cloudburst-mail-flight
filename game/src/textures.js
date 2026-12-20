@@ -917,3 +917,81 @@ export function createArtDecoFacadeTextures() {
     emissiveMap: finalizeTexture(emC, true, 1, 2),
   };
 }
+
+/**
+ * Correlated Parisian Limestone Cobblestone & Boulevard Paving PBR set (map + bumpMap).
+ * Ensures Paris's ground reads as authentic European stone boulevards instead of green grass.
+ */
+export function createParisCobbleTextures() {
+  const S = 256;
+  const colC = makeCanvas(S, S);
+  const bmpC = makeCanvas(S, S);
+  const ctx = colC.getContext('2d');
+  const bCtx = bmpC.getContext('2d');
+
+  ctx.fillStyle = '#c4b8a1';
+  ctx.fillRect(0, 0, S, S);
+  bCtx.fillStyle = '#555555';
+  bCtx.fillRect(0, 0, S, S);
+
+  const rows = 16;
+  const cols = 8;
+  const rh = S / rows;
+  const cw = S / cols;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * (cw * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      const h = ((r * 29 + c * 47 + 13) & 31) / 31;
+      const lum = Math.round(182 + h * 26);
+      ctx.fillStyle = `rgb(${lum + 10}, ${lum + 2}, ${lum - 14})`;
+      ctx.fillRect(c * cw + off + 1.5, r * rh + 1.5, cw - 3, rh - 3);
+      const bv = Math.round(155 + h * 65);
+      bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+      bCtx.fillRect(c * cw + off + 1.5, r * rh + 1.5, cw - 3, rh - 3);
+    }
+  }
+  return {
+    map: finalizeTexture(colC, true, 18, 18),
+    bumpMap: finalizeTexture(bmpC, false, 18, 18),
+  };
+}
+
+/**
+ * Correlated Harbor Concrete & Urban Asphalt Deck PBR set (map + bumpMap) for Metropolis & Fjord.
+ */
+export function createConcretePortTextures() {
+  const S = 256;
+  const colC = makeCanvas(S, S);
+  const bmpC = makeCanvas(S, S);
+  const ctx = colC.getContext('2d');
+  const bCtx = bmpC.getContext('2d');
+
+  ctx.fillStyle = '#5c6670';
+  ctx.fillRect(0, 0, S, S);
+  bCtx.fillStyle = '#888888';
+  bCtx.fillRect(0, 0, S, S);
+
+  for (let y = 0; y < S; y += 64) {
+    ctx.fillStyle = 'rgba(28, 34, 42, 0.36)';
+    ctx.fillRect(0, y, S, 2);
+    bCtx.fillStyle = '#383838';
+    bCtx.fillRect(0, y, S, 2);
+  }
+  for (let x = 0; x < S; x += 64) {
+    ctx.fillStyle = 'rgba(28, 34, 42, 0.30)';
+    ctx.fillRect(x, 0, 2, S);
+    bCtx.fillStyle = '#383838';
+    bCtx.fillRect(x, 0, 2, S);
+  }
+  for (let i = 0; i < 600; i++) {
+    const px = ((i * 73) % S);
+    const py = ((i * 137) % S);
+    const v = 86 + (i % 24);
+    ctx.fillStyle = `rgba(${v},${v + 5},${v + 10},0.25)`;
+    ctx.fillRect(px, py, 3, 3);
+  }
+  return {
+    map: finalizeTexture(colC, true, 14, 14),
+    bumpMap: finalizeTexture(bmpC, false, 14, 14),
+  };
+}

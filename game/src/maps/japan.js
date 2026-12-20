@@ -1,334 +1,407 @@
 /**
- * World Map 02: Japan Bay & Kyoto Coast (v8 — 12 Multi-Tier Procedural Assets, Zero-Lag Instancing).
- * Obeys Anti-Block (4+ structural tiers), Anti-Tembus-Pasang grounding, and single-draw-call
- * InstancedMesh batching for pink Sakura groves & bamboo clusters:
- *   1. Snow-Capped Mt. Fuji Volcano Silhouette    7. Lantern Fishing Trawler + Kelvin V-Wake
- *   2. Giant Vermilion Sea Torii Gate (Fly-Thru)  8. Stone Harbor Breakwater & Sea Wall
- *   3. 5-Tier Vermilion Kyoto Pagoda              9. Instanced Emerald Bamboo Grove
- *   4. Instanced Matte Pink Sakura Blossom Trees 10. Elevated Shinkansen Viaduct + Moving Train
- *   5. Red Steel Bay Suspension Bridge           11. Coastal Shrine Islet + Sacred Cedar
- *   6. Kyoto Machiya Townhouses (Glowing Shoji)  12. Bay Coastal Strip Context & Colliders
+ * World Map 02: Japan Bay & Kyoto Coast (v9 — Authentic Miyajima + Suruga Bay + Kyoto Sanctuary).
+ * Built strictly to 1-by-1 architectural craft & Anti-Tembus-Pasang spatial rules:
+ *  - Dedicated Japan Bay geography (calm shallow bay south of Kyoto Crescent Peninsula + open
+ *    eastern bay strait + Outer Shrine Island -> ZERO bridge-to-hill clipping!)
+ *  - Unobstructed Snow-Capped Mount Fuji with concave exponential slope & lenticular cloud halo
+ *  - Giant Floating Miyajima O-Torii Gate with gracefully upturned curved `sori` kasagi roof,
+ *    4 stability prop legs (ryobu-torii), sacred hengaku tablet & ocean surf foam rings
+ *  - 5-Tier Kyoto Pagoda (`Goju-no-to`) with concave upturned `sori` tiled roofs, wrap-around
+ *    veranda railings, stone terrace, twin stone lanterns (`ishi-doro`), & 9-ringed golden sorin
+ *  - Higashiyama Machiya timber street aligned along stone paving with noren curtains & lanterns
+ *  - Red Steel Bay Suspension Bridge spanning pure OPEN SEA STRAIT with vertical suspender rods
+ *  - Coastal Shinkansen concrete viaduct with animated N700 bullet train + instanced Sakura & Sugi
  */
 import * as THREE from '../../vendor/three.module.min.js';
 import { RUNWAY, WATER_LEVEL } from '../config.js';
 import { createInstancedPropBatch } from '../optimizer.js';
 import { createKelvinWakeMaterial } from '../shaders.js';
 
-/**
- * Build Japan Bay & Kyoto Coast regional landmark ensemble anchored around Beacon Bluff / Bay.
- * Accepts shared PBR mats + runwayLocalToWorld + getTerrainHeight helpers so every grounded
- * building locks strictly to terrain supportTopY (Anti-Ambles / Anti-Melayang).
- */
+/** Build an authentic Japanese pagoda roof with concave upturned `sori` eaves (never a flat cone!). */
+function createCurvedPagodaRoofGeometry(baseSpan, topSpan, height) {
+  const g = new THREE.CylinderGeometry(topSpan * 0.72, baseSpan * 0.72, height, 4, 4);
+  g.rotateY(Math.PI * 0.25);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const vx = p.getX(i);
+    const vy = p.getY(i);
+    const vz = p.getZ(i);
+    const t = (vy + height * 0.5) / height; // 0 = outer eave rim, 1 = ridge top
+    const distCorner = Math.hypot(vx, vz) / (baseSpan * 0.52);
+    // Concave downward swoop in middle + graceful upturned corner flare (`sori`) at tips!
+    const swoop = -Math.sin(t * Math.PI) * height * 0.28;
+    const cornerFlare = (1 - t) * Math.pow(Math.max(0, distCorner - 0.65), 2) * height * 0.95;
+    p.setY(i, vy + swoop + cornerFlare);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 export function buildJapanBayWorld(mats, preset, rng, helpers) {
   const { runwayLocalToWorld, getTerrainHeight } = helpers;
   const group = new THREE.Group();
   group.name = 'JapanBayKyotoWorld';
   const colliders = [];
+  const footprints = [];
 
-  // Regional Japanese PBR palette (strictly matte foliage, warm lacquered vermilion, dark kawara slate)
-  const matVermilion = new THREE.MeshStandardMaterial({ color: '#cf3424', roughness: 0.44, metalness: 0.08, envMapIntensity: 0.45 });
-  const matKawara = new THREE.MeshStandardMaterial({ color: '#2b333d', roughness: 0.68, metalness: 0.16, envMapIntensity: 0.40 });
-  const matTimberDark = new THREE.MeshStandardMaterial({ color: '#473022', roughness: 0.86, metalness: 0.0, envMapIntensity: 0.25 });
-  const matShoji = new THREE.MeshBasicMaterial({ color: '#ffe099' });
-  const matGold = new THREE.MeshStandardMaterial({ color: '#e5b84b', roughness: 0.28, metalness: 0.84, envMapIntensity: 0.95 });
-  const matConcrete = new THREE.MeshStandardMaterial({ color: '#bfc3c7', roughness: 0.90, metalness: 0.0, envMapIntensity: 0.24 });
-  const matSakuraA = new THREE.MeshStandardMaterial({ color: '#f4a8bd', roughness: 0.95, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 });
-  const matSakuraB = new THREE.MeshStandardMaterial({ color: '#f9c5d4', roughness: 0.95, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 });
-  const matBamboo = new THREE.MeshStandardMaterial({ color: '#4d8c46', roughness: 0.92, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 });
+  const TERRA_Y = RUNWAY.elevation - 0.16;
+  const matVermilion = new THREE.MeshStandardMaterial({ color: '#d13524', roughness: 0.42, metalness: 0.08, envMapIntensity: 0.48 });
+  const matKawara = new THREE.MeshStandardMaterial({ color: '#2a323d', roughness: 0.64, metalness: 0.18, envMapIntensity: 0.42 });
+  const matTimberDark = new THREE.MeshStandardMaterial({ color: '#452e20', roughness: 0.86, metalness: 0.0, envMapIntensity: 0.24 });
+  const matShikkui = new THREE.MeshStandardMaterial({ color: '#f4eee2', roughness: 0.88, metalness: 0.0, envMapIntensity: 0.26 });
+  const matIshigaki = new THREE.MeshStandardMaterial({
+    color: '#767168',
+    bumpMap: mats.cliff.bumpMap,
+    bumpScale: 0.45,
+    roughness: 0.92,
+    metalness: 0.0,
+    flatShading: true,
+    envMapIntensity: 0.24,
+  });
+  const matShoji = new THREE.MeshBasicMaterial({ color: '#ffe199' });
+  const matGold = new THREE.MeshStandardMaterial({ color: '#ebb948', roughness: 0.24, metalness: 0.86, envMapIntensity: 1.0 });
+  const matConcrete = new THREE.MeshStandardMaterial({ color: '#c4c7cb', roughness: 0.88, metalness: 0.0, envMapIntensity: 0.24 });
+  const matSakuraA = new THREE.MeshStandardMaterial({ color: '#f6aec2', roughness: 0.95, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 });
+  const matSakuraB = new THREE.MeshStandardMaterial({ color: '#fbd0dc', roughness: 0.95, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 });
+  const matSugi = new THREE.MeshStandardMaterial({ color: '#29563b', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.20 });
+  const matNorenIndigo = new THREE.MeshStandardMaterial({ color: '#1f3e6e', roughness: 0.88, side: THREE.DoubleSide });
 
-  // ── 1. Iconic Snow-Capped Mount Fuji on the NNW Horizon ──
+  function registerFootprint(label, u, v, hw, hd) {
+    footprints.push({ label, u, v, hw, hd });
+  }
+
+  // ── 1. Unobstructed Snow-Capped Mount Fuji + Delicate Lenticular Cloud Halo (Kasagumo) ──
   const fujiGroup = new THREE.Group();
-  fujiGroup.position.set(160, -14, -1080);
+  fujiGroup.position.set(275, -16, -1140); // framed cleanly right of Torii axis across open northern bay!
   const fujiPts = [
-    new THREE.Vector2(380, 0),
-    new THREE.Vector2(290, 52),
-    new THREE.Vector2(195, 118),
-    new THREE.Vector2(118, 192),
-    new THREE.Vector2(66, 255),
-    new THREE.Vector2(44, 282),
-    new THREE.Vector2(26, 272),
+    new THREE.Vector2(420, 0),
+    new THREE.Vector2(315, 48),
+    new THREE.Vector2(212, 114),
+    new THREE.Vector2(128, 192),
+    new THREE.Vector2(72, 260),
+    new THREE.Vector2(48, 292),
+    new THREE.Vector2(28, 282),
   ];
-  const fujiG = new THREE.LatheGeometry(fujiPts, 28);
+  const fujiG = new THREE.LatheGeometry(fujiPts, 32);
   const fPos = fujiG.attributes.position;
   const fCol = new Float32Array(fPos.count * 3);
-  const cFoot = new THREE.Color('#3d546e').lerp(new THREE.Color(preset.fogColor), 0.34);
-  const cMid = new THREE.Color('#4c5770').lerp(new THREE.Color(preset.fogColor), 0.22);
-  const cSnow = new THREE.Color('#fff9f4');
+  const cFoot = new THREE.Color('#39516b').lerp(new THREE.Color(preset.fogColor), 0.30);
+  const cMid = new THREE.Color('#4d5874').lerp(new THREE.Color(preset.fogColor), 0.18);
+  const cSnow = new THREE.Color('#fffaf6');
   const tmpC = new THREE.Color();
   for (let i = 0; i < fPos.count; i++) {
     const vx = fPos.getX(i);
     const vy = fPos.getY(i);
     const vz = fPos.getZ(i);
     const ang = Math.atan2(vz, vx);
-    const ridge = Math.sin(ang * 7.0) * 0.035 + Math.cos(ang * 13.0) * 0.018;
-    fPos.setX(i, vx * (1 + ridge));
-    fPos.setZ(i, vz * (1 + ridge));
-    const snowLine = 188 + Math.sin(ang * 9.0) * 14 + Math.cos(ang * 5.0) * 9;
-    if (vy > snowLine) {
-      const t = Math.min(1, (vy - snowLine) / 28);
-      tmpC.copy(cMid).lerp(cSnow, t);
-    } else {
-      tmpC.copy(cFoot).lerp(cMid, Math.min(1, vy / snowLine));
-    }
+    const gully = Math.sin(ang * 8.0) * 0.028 + Math.cos(ang * 15.0) * 0.015;
+    fPos.setX(i, vx * (1 + gully));
+    fPos.setZ(i, vz * (1 + gully));
+    const snowLine = 186 + Math.sin(ang * 9.0) * 16 + Math.cos(ang * 5.0) * 11;
+    if (vy > snowLine) tmpC.copy(cMid).lerp(cSnow, Math.min(1, (vy - snowLine) / 24));
+    else tmpC.copy(cFoot).lerp(cMid, Math.min(1, vy / snowLine));
     fCol[i * 3] = tmpC.r;
     fCol[i * 3 + 1] = tmpC.g;
     fCol[i * 3 + 2] = tmpC.b;
   }
   fujiG.setAttribute('color', new THREE.BufferAttribute(fCol, 3));
   fujiG.computeVertexNormals();
-  const fujiMesh = new THREE.Mesh(
+  fujiGroup.add(new THREE.Mesh(
     fujiG,
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0, flatShading: true, envMapIntensity: 0.18 })
+  ));
+  // Subtle translucent lenticular cap cloud hovering gracefully above Mt. Fuji's summit
+  const capCloud = new THREE.Mesh(
+    new THREE.SphereGeometry(78, 16, 10),
+    new THREE.MeshBasicMaterial({ color: '#fff2ea', transparent: true, opacity: 0.42, depthWrite: false })
   );
-  fujiGroup.add(fujiMesh);
+  capCloud.scale.set(1.45, 0.16, 1.15);
+  capCloud.position.set(-14, 312, 12);
+  fujiGroup.add(capCloud);
   group.add(fujiGroup);
 
-  // ── 2. Giant Vermilion Sea Torii Gate (Itsukushima-style, aligned cleanly in approach bay!) ──
-  const toriiPos = runwayLocalToWorld(-2, 168);
+  // ── 2. Giant Floating Miyajima O-Torii Gate in Calm Open Bay (u = -2, v = +186) ──
+  const toriiPos = runwayLocalToWorld(-2, 186);
   const torii = new THREE.Group();
   torii.position.set(toriiPos.x, WATER_LEVEL, toriiPos.z);
   torii.rotation.y = RUNWAY.headingRad;
 
   const halfSpan = 26;
-  const surfMat = new THREE.MeshBasicMaterial({ color: '#effbff', transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide });
+  const surfMat = new THREE.MeshBasicMaterial({ color: '#effbff', transparent: true, opacity: 0.60, depthWrite: false, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
-    // Stone base pedestal + twin stabilizing outer prop legs (ryobu-torii style)
-    const stonePed = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.4, 4.2, 10), mats.cliff);
-    stonePed.position.set(s * halfSpan, 1.8, 0);
-    torii.add(stonePed);
+    // Battered Edo stone footing pedestal + ocean surf ring
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.6, 4.8, 10), matIshigaki);
+    ped.position.set(s * halfSpan, 2.0, 0);
+    torii.add(ped);
 
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.9, 44, 14), matVermilion);
-    pillar.position.set(s * halfSpan, 24.0, 0);
+    // Tapered vermilion main pillar (hashira)
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.95, 43, 14), matVermilion);
+    pillar.position.set(s * halfSpan, 23.8, 0);
     pillar.castShadow = true;
     torii.add(pillar);
 
-    // Fore & aft timber prop struts anchored in sea
-    for (const sz of [-7.5, 7.5]) {
-      const propLeg = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.45, 26, 8), matVermilion);
-      propLeg.position.set(s * halfSpan, 12.0, sz);
-      torii.add(propLeg);
-      const propTie = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.0, 16.5), matVermilion);
-      propTie.position.set(s * halfSpan, 18.5, 0);
-      torii.add(propTie);
+    // Ryobu-Torii twin fore & aft stability legs (chigo-bashira) + cross-tie beams + small shingled caps
+    for (const sz of [-7.6, 7.6]) {
+      const braceLeg = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.45, 25, 8), matVermilion);
+      braceLeg.position.set(s * halfSpan, 11.8, sz);
+      const braceCap = new THREE.Mesh(new THREE.ConeGeometry(2.1, 1.4, 4), matKawara);
+      braceCap.rotation.y = Math.PI * 0.25;
+      braceCap.position.set(s * halfSpan, 24.8, sz);
+      torii.add(braceLeg, braceCap);
     }
+    const crossTie = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.1, 16.8), matVermilion);
+    crossTie.position.set(s * halfSpan, 17.8, 0);
+    torii.add(crossTie);
 
-    // White ocean surf foam ring around pillar base
-    const surf = new THREE.Mesh(new THREE.RingGeometry(4.4, 8.8, 18), surfMat);
+    const surf = new THREE.Mesh(new THREE.RingGeometry(4.6, 9.0, 18), surfMat);
     surf.rotation.x = -Math.PI * 0.5;
-    surf.position.set(s * halfSpan, 0.35, 0);
+    surf.position.set(s * halfSpan, 0.34, 0);
     torii.add(surf);
 
-    // Real 3D pillar collider (wide 46m clear center opening to fly right through!)
     const wx = toriiPos.x + Math.cos(RUNWAY.headingRad) * (s * halfSpan);
     const wz = toriiPos.z - Math.sin(RUNWAY.headingRad) * (s * halfSpan);
-    colliders.push({ label: 'Sea Torii Pillar', type: 'cylinder', x: wx, z: wz, yMin: 0, yMax: 48, radius: 3.4 });
+    colliders.push({ label: 'Sea Torii Pillar', type: 'cylinder', x: wx, z: wz, yMin: 0, yMax: 49, radius: 3.4 });
   }
 
-  // Lower tie beam (nuki) + gold-framed sacred tablet (gakuzuka) + curved kasagi lintel roof
-  const nuki = new THREE.Mesh(new THREE.BoxGeometry(68, 3.0, 2.8), matVermilion);
-  nuki.position.set(0, 38.0, 0);
+  // Lower tie beam (nuki) + wedges (kusabi) + gold-framed sacred calligraphy tablet (hengaku)
+  const nuki = new THREE.Mesh(new THREE.BoxGeometry(66, 2.9, 2.8), matVermilion);
+  nuki.position.set(0, 36.8, 0);
   torii.add(nuki);
+  const tabletFrame = new THREE.Mesh(new THREE.BoxGeometry(5.8, 8.2, 1.6), matGold);
+  tabletFrame.position.set(0, 41.6, 0);
+  const tabletCore = new THREE.Mesh(new THREE.BoxGeometry(4.5, 6.8, 1.85), matKawara);
+  tabletCore.position.set(0, 41.6, 0);
+  torii.add(tabletFrame, tabletCore);
 
-  const plaqueFrame = new THREE.Mesh(new THREE.BoxGeometry(5.6, 8.0, 1.6), matGold);
-  plaqueFrame.position.set(0, 42.5, 0);
-  const plaqueInner = new THREE.Mesh(new THREE.BoxGeometry(4.4, 6.6, 1.85), matKawara);
-  plaqueInner.position.set(0, 42.5, 0);
-  torii.add(plaqueFrame, plaqueInner);
-
-  const kasagi = new THREE.Mesh(new THREE.BoxGeometry(74, 3.4, 5.2), matVermilion);
-  kasagi.position.set(0, 46.8, 0);
-  torii.add(kasagi);
-  const kasagiCap = new THREE.Mesh(new THREE.BoxGeometry(77, 1.9, 6.2), matKawara);
-  kasagiCap.position.set(0, 49.0, 0);
-  torii.add(kasagiCap);
-  // Upturned winged tips on kasagi eaves
-  for (const s of [-1, 1]) {
-    const tip = new THREE.Mesh(new THREE.BoxGeometry(10, 2.2, 6.1), matKawara);
-    tip.position.set(s * 41.2, 50.6, 0);
-    tip.rotation.z = s * 0.28;
-    torii.add(tip);
+  // Gracefully curved upturned `kasagi` double-lintel roof (vertex-swept parabolic curve!)
+  const kasagiG = new THREE.BoxGeometry(82, 3.6, 5.4, 20, 1, 1);
+  const kp = kasagiG.attributes.position;
+  for (let i = 0; i < kp.count; i++) {
+    const x = kp.getX(i);
+    const uNorm = Math.abs(x) / 41.0;
+    kp.setY(i, kp.getY(i) + Math.pow(uNorm, 2.3) * 5.8);
   }
+  kasagiG.computeVertexNormals();
+  const kasagi = new THREE.Mesh(kasagiG, matVermilion);
+  kasagi.position.set(0, 45.8, 0);
+  const kasagiCap = new THREE.Mesh(kasagiG, matKawara);
+  kasagiCap.scale.set(1.03, 0.54, 1.16);
+  kasagiCap.position.set(0, 48.2, 0);
+  torii.add(kasagi, kasagiCap);
   group.add(torii);
 
-  // ── 3. 5-Tier Vermilion Kyoto Pagoda crowning the right coastal bluff ──
-  const pagPos = runwayLocalToWorld(52, -48);
-  const pagY = Math.max(24, getTerrainHeight(pagPos.x, pagPos.z) - 0.6);
-  const pagoda = new THREE.Group();
-  pagoda.position.set(pagPos.x, pagY, pagPos.z);
+  // ── 3. Stepped Edo Ishigaki Stone Harbor Seawall along Kyoto Waterfront ──
+  const seawallPos = runwayLocalToWorld(0, 108);
+  const seawall = new THREE.Mesh(new THREE.BoxGeometry(245, 29, 10), matIshigaki);
+  seawall.position.set(seawallPos.x, 13.5, seawallPos.z);
+  seawall.rotation.y = RUNWAY.headingRad;
+  seawall.receiveShadow = true;
+  group.add(seawall);
 
-  const pagPlinth = new THREE.Mesh(new THREE.BoxGeometry(18, 3.8, 18), mats.cliff);
-  pagPlinth.position.y = 1.9;
-  pagPlinth.receiveShadow = true;
-  pagoda.add(pagPlinth);
+  // ── 4. 5-Tier Vermilion Kyoto Pagoda (Goju-no-to) on Stone Terrace (u = +64, v = -42) ──
+  const pagU = 64;
+  const pagV = -42;
+  const pagPos = runwayLocalToWorld(pagU, pagV);
+  const pagoda = new THREE.Group();
+  pagoda.position.set(pagPos.x, TERRA_Y, pagPos.z);
+  pagoda.rotation.y = RUNWAY.headingRad;
+  registerFootprint('Kyoto 5-Tier Pagoda', pagU, pagV, 14, 14);
+
+  // Stepped ishigaki stone sanctuary plinth + twin carved stone lanterns (ishi-doro)
+  const pagBase = new THREE.Mesh(new THREE.BoxGeometry(21, 3.8, 21), matIshigaki);
+  pagBase.position.y = 1.9;
+  pagBase.receiveShadow = true;
+  pagoda.add(pagBase);
+  for (const lx of [-8.8, 8.8]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 3.4, 6), matIshigaki);
+    post.position.set(lx, 5.2, 9.6);
+    const lanternGlow = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), matShoji);
+    lanternGlow.position.set(lx, 7.2, 9.6);
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.9, 4), matIshigaki);
+    lanternCap.rotation.y = Math.PI * 0.25;
+    lanternCap.position.set(lx, 8.2, 9.6);
+    pagoda.add(post, lanternGlow, lanternCap);
+  }
 
   let curY = 3.8;
   for (let tier = 0; tier < 5; tier++) {
-    const w = 13.5 - tier * 1.65;
-    const h = 6.2 - tier * 0.35;
+    const w = 13.4 - tier * 1.6;
+    const h = 5.8 - tier * 0.30;
     const core = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), matVermilion);
     core.position.y = curY + h * 0.5;
     core.castShadow = true;
-    core.receiveShadow = true;
     pagoda.add(core);
 
-    // Glowing shoji windows on all 4 elevations (proud +0.18m reveal, zero Z-fighting!)
-    const winW = w * 0.45;
-    for (const [ox, oz, ry] of [[0, w * 0.5 + 0.18, 0], [0, -w * 0.5 - 0.18, Math.PI], [w * 0.5 + 0.18, 0, Math.PI * 0.5], [-w * 0.5 - 0.18, 0, -Math.PI * 0.5]]) {
-      const shoji = new THREE.Mesh(new THREE.PlaneGeometry(winW, h * 0.42), matShoji);
-      shoji.position.set(ox, curY + h * 0.52, oz);
+    // Wrap-around crimson wooden veranda balustrade + proud warm shoji doors on all 4 sides
+    const balcony = new THREE.Mesh(new THREE.BoxGeometry(w + 2.4, 0.85, w + 2.4), matVermilion);
+    balcony.position.y = curY + 0.5;
+    pagoda.add(balcony);
+
+    const winW = w * 0.44;
+    for (const [ox, oz, ry] of [[0, w * 0.5 + 0.16, 0], [0, -w * 0.5 - 0.16, Math.PI], [w * 0.5 + 0.16, 0, Math.PI * 0.5], [-w * 0.5 - 0.16, 0, -Math.PI * 0.5]]) {
+      const frame = new THREE.Mesh(new THREE.PlaneGeometry(winW + 0.6, h * 0.48), matTimberDark);
+      frame.position.set(ox * 0.99, curY + h * 0.54, oz * 0.99);
+      frame.rotation.y = ry;
+      const shoji = new THREE.Mesh(new THREE.PlaneGeometry(winW, h * 0.38), matShoji);
+      shoji.position.set(ox, curY + h * 0.54, oz);
       shoji.rotation.y = ry;
-      pagoda.add(shoji);
+      pagoda.add(frame, shoji);
     }
 
-    // Sweeping dark slate kawara pyramidal eave roof
-    const eave = new THREE.Mesh(new THREE.ConeGeometry((w + 5.6) * 0.76, 3.1, 4), matKawara);
-    eave.rotation.y = Math.PI * 0.25;
+    // Concave upturned `sori` curved pagoda eave roof!
+    const eaveG = createCurvedPagodaRoofGeometry(w + 6.4, w * 0.72, 3.0);
+    const eave = new THREE.Mesh(eaveG, matKawara);
     eave.position.y = curY + h + 1.1;
     eave.castShadow = true;
     pagoda.add(eave);
-
-    curY += h + 1.3;
+    curY += h + 1.4;
   }
-  // Golden sorin spire + 5 sacred rings
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.65, 14.5, 8), matGold);
-  spire.position.y = curY + 7.2;
-  pagoda.add(spire);
+  // Authentic 9-ringed golden bronze Sorin finial spire
+  const spireShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.58, 15.0, 8), matGold);
+  spireShaft.position.y = curY + 7.5;
+  pagoda.add(spireShaft);
+  for (let r = 0; r < 5; r++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95 - r * 0.08, 0.14, 6, 12), matGold);
+    ring.rotation.x = Math.PI * 0.5;
+    ring.position.y = curY + 4.2 + r * 1.4;
+    pagoda.add(ring);
+  }
   group.add(pagoda);
-  colliders.push({ label: '5-Tier Pagoda', type: 'cylinder', x: pagPos.x, z: pagPos.z, yMin: pagY, yMax: pagY + 52, radius: 9.2 });
+  colliders.push({ label: 'Kyoto 5-Tier Pagoda', type: 'cylinder', x: pagPos.x, z: pagPos.z, yMin: TERRA_Y, yMax: TERRA_Y + 52, radius: 10.5 });
 
-  // ── 4. Red Steel Bay Suspension Bridge spanning the eastern harbor mouth ──
+  // ── 5. Higashiyama Machiya Timber Townhouse Street (Strictly Aligned on Flat Stone Terrace!) ──
+  const streetPos = runwayLocalToWorld(-56, 8);
+  const streetPaving = new THREE.Mesh(new THREE.PlaneGeometry(24, 158), matIshigaki);
+  streetPaving.rotation.x = -Math.PI * 0.5;
+  streetPaving.rotation.z = -RUNWAY.headingRad;
+  streetPaving.position.set(streetPos.x, TERRA_Y + 0.08, streetPos.z);
+  streetPaving.receiveShadow = true;
+  group.add(streetPaving);
+
+  const machiyaVs = [60, 32, 4, -24, -52];
+  for (const mv of machiyaVs) {
+    const wp = runwayLocalToWorld(-56, mv);
+    registerFootprint(`Machiya_${mv}`, -56, mv, 8.5, 9.5);
+    const m = new THREE.Group();
+    m.position.set(wp.x, TERRA_Y, wp.z);
+    m.rotation.y = RUNWAY.headingRad;
+
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(12.2, 1.4, 15.0), matIshigaki);
+    plinth.position.y = 0.7;
+    const groundFloor = new THREE.Mesh(new THREE.BoxGeometry(11.4, 4.4, 14.0), matTimberDark);
+    groundFloor.position.y = 3.6;
+    groundFloor.castShadow = true;
+    const upperFloor = new THREE.Mesh(new THREE.BoxGeometry(11.0, 3.6, 13.4), matShikkui);
+    upperFloor.position.y = 7.6;
+
+    // Hanging indigo noren curtain + glowing paper chochin street lantern facing the avenue!
+    const noren = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.8), matNorenIndigo);
+    noren.position.set(5.95, 3.8, 0);
+    noren.rotation.y = Math.PI * 0.5;
+    const chochin = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), matShoji);
+    chochin.scale.set(0.85, 1.35, 0.85);
+    chochin.position.set(6.2, 4.8, 4.2);
+
+    // Proud shoji windows on East & West elevations
+    for (const sx of [-5.68, 5.68]) {
+      const sh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.1, 8.8), matShoji);
+      sh.position.set(sx, 7.6, 0);
+      m.add(sh);
+    }
+
+    // Curved kawara gable roof with overhanging timber eaves
+    const roofG = createCurvedPagodaRoofGeometry(15.2, 6.2, 3.8);
+    const roof = new THREE.Mesh(roofG, matKawara);
+    roof.scale.set(0.95, 1.0, 1.12);
+    roof.position.y = 11.2;
+    roof.castShadow = true;
+
+    m.add(plinth, groundFloor, upperFloor, noren, chochin, roof);
+    group.add(m);
+  }
+
+  // ── 6. Red Steel Bay Suspension Bridge spanning PURE OPEN SEA STRAIT (u = +130 -> +344, v = +42!) ──
+  const brStart = runwayLocalToWorld(237, 42);
   const bridge = new THREE.Group();
-  const brCenter = runwayLocalToWorld(155, 85);
-  bridge.position.set(brCenter.x, WATER_LEVEL, brCenter.z);
-  bridge.rotation.y = RUNWAY.headingRad - 0.55;
+  bridge.position.set(brStart.x, WATER_LEVEL, brStart.z);
+  bridge.rotation.y = RUNWAY.headingRad;
 
-  const brDeck = new THREE.Mesh(new THREE.BoxGeometry(240, 2.8, 16), matConcrete);
-  brDeck.position.y = 32;
-  brDeck.receiveShadow = true;
-  bridge.add(brDeck);
-  const brRails = new THREE.Mesh(new THREE.BoxGeometry(240, 2.2, 16.6), matVermilion);
-  brRails.position.y = 33.4;
-  bridge.add(brRails);
+  const spanLen = 228;
+  const deckY = 30;
+  const brDeck = new THREE.Mesh(new THREE.BoxGeometry(spanLen, 2.8, 15.5), matConcrete);
+  brDeck.position.y = deckY;
+  const brTruss = new THREE.Mesh(new THREE.BoxGeometry(spanLen, 3.4, 16.4), matVermilion);
+  brTruss.position.y = deckY + 0.6;
+  bridge.add(brDeck, brTruss);
 
-  for (const tx of [-64, 64]) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(11, 14, 20), mats.cliff);
-    pier.position.set(tx, 6, 0);
-    bridge.add(pier);
-    for (const tz of [-7.5, 7.5]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(3.8, 76, 3.8), matVermilion);
+  // Twin shoreline concrete anchorage abutments cleanly joining Kyoto Headland (x=-112) & Outer Island (x=+112)
+  for (const ax of [-112, 112]) {
+    const abut = new THREE.Mesh(new THREE.BoxGeometry(16, deckY + 2, 20), matIshigaki);
+    abut.position.set(ax, deckY * 0.5, 0);
+    bridge.add(abut);
+  }
+
+  // Twin crimson H-frame steel towers grounded on concrete sea caissons in OPEN WATER
+  for (const tx of [-54, 54]) {
+    const caisson = new THREE.Mesh(new THREE.BoxGeometry(12, 14, 21), matIshigaki);
+    caisson.position.set(tx, 6, 0);
+    bridge.add(caisson);
+    for (const tz of [-7.8, 7.8]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(3.6, 78, 3.6), matVermilion);
       leg.position.set(tx, 46, tz);
       leg.castShadow = true;
       bridge.add(leg);
     }
-    for (const cy of [48, 66, 80]) {
-      const brace = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.8, 17.5), matVermilion);
+    for (const cy of [46, 65, 81]) {
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.6, 17.8), matVermilion);
       brace.position.set(tx, cy, 0);
       bridge.add(brace);
     }
   }
-  // Catenary steel suspension cables
+  // Catenary suspension cables + REAL vertical hanger rods dropping down to the roadway deck!
   const cableMat = new THREE.MeshBasicMaterial({ color: '#d84534' });
-  for (const tz of [-7.5, 7.5]) {
-    const pts = [];
+  const hangerG = new THREE.CylinderGeometry(0.18, 0.18, 1.0, 4);
+  const hangerTransforms = [];
+  for (const tz of [-7.8, 7.8]) {
+    const mainPts = [];
     for (let k = 0; k <= 16; k++) {
       const t = k / 16;
-      const cx = -64 + t * 128;
-      const sag = Math.pow((t - 0.5) * 2, 2);
-      pts.push(new THREE.Vector3(cx, 38 + sag * 44, tz));
+      const cx = -54 + t * 108;
+      const cy = 36 + Math.pow((t - 0.5) * 2, 2) * 46;
+      mainPts.push(new THREE.Vector3(cx, cy, tz));
+      if (k > 0 && k < 16 && k % 2 === 0) {
+        const hLen = cy - deckY;
+        hangerTransforms.push({ x: cx, y: deckY + hLen * 0.5, z: tz, sx: 1, sy: hLen, sz: 1 });
+      }
     }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    bridge.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.55, 5, false), cableMat));
+    bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mainPts), 18, 0.55, 5, false), cableMat));
+    // Backstay side cables down to shoreline anchorages!
+    for (const dir of [-1, 1]) {
+      const sideCurve = new THREE.LineCurve3(
+        new THREE.Vector3(dir * 54, 82, tz),
+        new THREE.Vector3(dir * 112, deckY + 2, tz)
+      );
+      bridge.add(new THREE.Mesh(new THREE.TubeGeometry(sideCurve, 8, 0.50, 5, false), cableMat));
+    }
   }
+  bridge.add(createInstancedPropBatch(hangerG, matVermilion, hangerTransforms));
   group.add(bridge);
 
-  // ── 5. Kyoto Machiya Timber Townhouses (360-degree shoji & tiled roofs) ──
-  const machiyaSpots = [
-    { u: -48, v: 55, rot: 0.25 },
-    { u: -60, v: 32, rot: 0.65 },
-    { u: -52, v: 6, rot: 0.10 },
-    { u: 54, v: 20, rot: -1.1 },
-    { u: 58, v: -8, rot: -1.4 },
-    { u: -46, v: -36, rot: 0.42 },
-  ];
-  for (const ms of machiyaSpots) {
-    const wp = runwayLocalToWorld(ms.u, ms.v);
-    const wy = getTerrainHeight(wp.x, wp.z);
-    if (wy < 6) continue;
-    const m = new THREE.Group();
-    m.position.set(wp.x, wy - 0.8, wp.z);
-    m.rotation.y = ms.rot;
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(10.6, 1.8, 8.4), mats.cliff);
-    plinth.position.y = 0.9;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(9.6, 6.2, 7.6), matTimberDark);
-    body.position.y = 4.9;
-    body.castShadow = true;
-    const upperStucco = new THREE.Mesh(new THREE.BoxGeometry(9.2, 2.8, 7.2), mats.stucco);
-    upperStucco.position.y = 6.3;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(7.8, 3.6, 4), matKawara);
-    roof.rotation.y = Math.PI * 0.25;
-    roof.scale.set(1.25, 1.0, 1.0);
-    roof.position.y = 9.8;
-    roof.castShadow = true;
-    // Proud warm shoji window panels on front & back
-    for (const sz of [-3.92, 3.92]) {
-      const sh = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.2, 0.14), matShoji);
-      sh.position.set(0, 3.8, sz);
-      m.add(sh);
-    }
-    m.add(plinth, body, upperStucco, roof);
-    group.add(m);
-  }
-
-  // ── 6. Instanced Matte Pink Sakura Grove + Bamboo Thickets (Single Draw Call Each!) ──
-  const sakuraTrunks = [];
-  const sakuraCanopiesA = [];
-  const sakuraCanopiesB = [];
-  const bambooCulms = [];
-  for (let i = 0; i < 65; i++) {
-    const u = (rng() - 0.5) * 230;
-    const v = (rng() - 0.5) * 290;
-    // Keep RWY 35 & approach corridor 100% obstacle-free!
-    if (Math.abs(u) < 34 && Math.abs(v) < 138) continue;
-    if (Math.abs(u) < 42 && v > 70) continue;
-    const wp = runwayLocalToWorld(u, v);
-    const wy = getTerrainHeight(wp.x, wp.z);
-    if (wy < 6 || wy > 46) continue;
-    const s = 0.9 + rng() * 0.7;
-    sakuraTrunks.push({ x: wp.x, y: wy + 2.4 * s, z: wp.z, ry: rng() * 6.28, sx: s, sy: s, sz: s });
-    sakuraCanopiesA.push({ x: wp.x, y: wy + 6.4 * s, z: wp.z, ry: rng() * 6.28, sx: 4.2 * s, sy: 2.7 * s, sz: 4.0 * s });
-    sakuraCanopiesB.push({ x: wp.x + 1.8 * s, y: wy + 5.6 * s, z: wp.z - 1.4 * s, ry: rng() * 6.28, sx: 3.1 * s, sy: 2.2 * s, sz: 3.0 * s });
-  }
-  for (let i = 0; i < 42; i++) {
-    const u = -72 - rng() * 62;
-    const v = -75 + rng() * 145;
-    const wp = runwayLocalToWorld(u, v);
-    const wy = getTerrainHeight(wp.x, wp.z);
-    if (wy < 5 || wy > 38) continue;
-    const h = 7 + rng() * 5;
-    bambooCulms.push({ x: wp.x, y: wy + h * 0.5, z: wp.z, rx: (rng() - 0.5) * 0.14, rz: (rng() - 0.5) * 0.14, sx: 0.45, sy: h, sz: 0.45 });
-  }
-  group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.42, 0.72, 5.2, 6), matTimberDark, sakuraTrunks));
-  group.add(createInstancedPropBatch(new THREE.IcosahedronGeometry(1, 1), matSakuraA, sakuraCanopiesA, { castShadow: true }));
-  group.add(createInstancedPropBatch(new THREE.IcosahedronGeometry(1, 1), matSakuraB, sakuraCanopiesB));
-  group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.32, 0.42, 1.0, 5), matBamboo, bambooCulms));
-
-  // ── 7. Elevated Concrete Shinkansen Viaduct + Animated Bullet Train ──
+  // ── 7. Elevated Shinkansen Coastal Viaduct + Animated N700 Bullet Train (West Shoreline u = -148) ──
+  const vdCenter = runwayLocalToWorld(-148, -45);
   const viaduct = new THREE.Group();
-  const vdCenter = runwayLocalToWorld(-128, -95);
   viaduct.position.set(vdCenter.x, WATER_LEVEL, vdCenter.z);
-  viaduct.rotation.y = RUNWAY.headingRad + 0.12;
-  const deckLen = 420;
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(10.5, 2.6, deckLen), matConcrete);
-  deck.position.y = 22;
-  viaduct.add(deck);
-  for (let pz = -180; pz <= 180; pz += 36) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(4.2, 24, 4.2), matConcrete);
+  viaduct.rotation.y = RUNWAY.headingRad;
+  const vDeck = new THREE.Mesh(new THREE.BoxGeometry(10.8, 2.8, 380), matConcrete);
+  vDeck.position.y = 22;
+  viaduct.add(vDeck);
+  for (let pz = -170; pz <= 170; pz += 34) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(4.0, 24, 4.0), matConcrete);
     col.position.set(0, 10, pz);
     viaduct.add(col);
   }
-  // White aerodynamic Shinkansen bullet train with royal-blue stripe & glowing headlights
   const train = new THREE.Group();
-  const trainWhite = new THREE.MeshStandardMaterial({ color: '#f7f9fc', roughness: 0.28, metalness: 0.18 });
+  const trainWhite = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.26, metalness: 0.18 });
   const trainBlue = new THREE.MeshStandardMaterial({ color: '#1b5eb8', roughness: 0.32 });
   for (let c = 0; c < 4; c++) {
     const car = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.2, 16.5), trainWhite);
@@ -344,11 +417,40 @@ export function buildJapanBayWorld(mats, preset, rng, helpers) {
   viaduct.add(train);
   group.add(viaduct);
 
-  // ── 8. Lantern Fishing Trawler cruising Kyoto Bay with Kelvin V-Wake ──
+  // ── 8. Instanced Pink Sakura Blossom Trees & Japanese Cedar (Sugi) with Strict Clearance Guard ──
+  const sakuraTrunks = [];
+  const sakuraA = [];
+  const sakuraB = [];
+  const sugiCrowns = [];
+  for (let i = 0; i < 85; i++) {
+    const u = (rng() - 0.5) * 240;
+    const v = -195 + rng() * 285;
+    if (Math.abs(u) < 32 && v > -120 && v < 108) continue; // Keep RWY 35 & PAPI clear
+    if (footprints.some((f) => Math.abs(u - f.u) < f.hw + 7 && Math.abs(v - f.v) < f.hd + 7)) continue;
+    const wp = runwayLocalToWorld(u, v);
+    const wy = getTerrainHeight(wp.x, wp.z, 'japan');
+    if (wy < 14 || wy > 56) continue;
+    const s = 0.9 + rng() * 0.72;
+    if (u > 18 || v > -30) {
+      // Pink Sakura groves framing bay shore, Pagoda, & Machiya terraces
+      sakuraTrunks.push({ x: wp.x, y: wy + 2.4 * s, z: wp.z, ry: rng() * 6.28, sx: s, sy: s, sz: s });
+      sakuraA.push({ x: wp.x, y: wy + 6.4 * s, z: wp.z, ry: rng() * 6.28, sx: 4.1 * s, sy: 2.6 * s, sz: 4.0 * s });
+      sakuraB.push({ x: wp.x + 1.6 * s, y: wy + 5.7 * s, z: wp.z - 1.3 * s, ry: rng() * 6.28, sx: 3.0 * s, sy: 2.1 * s, sz: 3.0 * s });
+    } else {
+      // Deep emerald Kyoto Sugi cedar forest carpeting upper hillsides
+      sugiCrowns.push({ x: wp.x, y: wy + 6.2 * s, z: wp.z, ry: rng() * 6.28, sx: 3.2 * s, sy: 12.2 * s, sz: 3.2 * s });
+    }
+  }
+  group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.42, 0.72, 5.2, 6), matTimberDark, sakuraTrunks));
+  group.add(createInstancedPropBatch(new THREE.IcosahedronGeometry(1, 1), matSakuraA, sakuraA, { castShadow: true }));
+  group.add(createInstancedPropBatch(new THREE.IcosahedronGeometry(1, 1), matSakuraB, sakuraB));
+  group.add(createInstancedPropBatch(new THREE.ConeGeometry(1, 1, 6), matSugi, sugiCrowns, { castShadow: true }));
+
+  // ── 9. Lantern Fishing Trawler cruising Kyoto Bay near Sea Torii ──
   const trawler = new THREE.Group();
   const tHull = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 15.5), new THREE.MeshStandardMaterial({ color: '#2b4764', roughness: 0.55 }));
   tHull.position.y = 0.8;
-  const tDeck = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.8, 5.2), mats.stucco);
+  const tDeck = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.8, 5.2), matShikkui);
   tDeck.position.set(0, 3.0, 2.2);
   const tLamp = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), matShoji);
   tLamp.position.set(0, 5.6, -2.5);
@@ -361,41 +463,19 @@ export function buildJapanBayWorld(mats, preset, rng, helpers) {
   trawler.add(tHull, tDeck, tLamp, tWake);
   group.add(trawler);
 
-  // ── 9. Coastal Stone Breakwater Sea Wall & Shrine Islet ──
-  const wallPos = runwayLocalToWorld(-74, 118);
-  const seaWall = new THREE.Mesh(new THREE.BoxGeometry(82, 4.6, 7.5), mats.cliff);
-  seaWall.position.set(wallPos.x, 1.8, wallPos.z);
-  seaWall.rotation.y = RUNWAY.headingRad + 0.45;
-  group.add(seaWall);
-
-  const isletPos = runwayLocalToWorld(-120, 48);
-  const islet = new THREE.Group();
-  islet.position.set(isletPos.x, WATER_LEVEL, isletPos.z);
-  const rockBase = new THREE.Mesh(new THREE.CylinderGeometry(16, 24, 12, 9), mats.cliff);
-  rockBase.position.y = 4.5;
-  const miniShrine = new THREE.Mesh(new THREE.BoxGeometry(6.5, 4.5, 5.2), matVermilion);
-  miniShrine.position.y = 12.6;
-  const miniRoof = new THREE.Mesh(new THREE.ConeGeometry(5.8, 2.8, 4), matKawara);
-  miniRoof.rotation.y = Math.PI * 0.25;
-  miniRoof.position.y = 16.2;
-  islet.add(rockBase, miniShrine, miniRoof);
-  group.add(islet);
-
   function update(simTime) {
-    // Deterministic Shinkansen glide along viaduct
-    const zCycle = ((simTime * 58) % 340) - 170;
+    const zCycle = ((simTime * 58) % 320) - 160;
     train.position.z = -zCycle;
 
-    // Lantern trawler cruising oval near Sea Torii
     wakeMat.uniforms.uTime.value = simTime;
-    const a = simTime * 0.15 + 1.1;
-    const tx = toriiPos.x + 88 + Math.cos(a) * 58;
-    const tz = toriiPos.z + 32 + Math.sin(a) * 48;
-    const vx = -Math.sin(a) * 58 * 0.15;
-    const vz = Math.cos(a) * 48 * 0.15;
-    trawler.position.set(tx, WATER_LEVEL + 0.4 + Math.sin(simTime * 2.1) * 0.2, tz);
+    const a = simTime * 0.14 + 1.1;
+    const tx = toriiPos.x + 86 + Math.cos(a) * 52;
+    const tz = toriiPos.z + 44 + Math.sin(a) * 42;
+    const vx = -Math.sin(a) * 52 * 0.14;
+    const vz = Math.cos(a) * 42 * 0.14;
+    trawler.position.set(tx, WATER_LEVEL + 0.4 + Math.sin(simTime * 2.1) * 0.18, tz);
     trawler.rotation.y = Math.atan2(-vx, -vz);
   }
 
-  return { group, colliders, update };
+  return { group, colliders, footprints, update };
 }

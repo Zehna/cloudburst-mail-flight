@@ -7,7 +7,7 @@
 import { FUEL_BUOY, RUNWAY, SORTIES, WATER_LEVEL, WORLD_MAPS } from './config.js';
 import { AIRCRAFT_CATALOG } from './fleet.js';
 import { clamp, wrapAngle, wrapDeg360 } from './random.js';
-import { getTerrainHeight, runwayLocalToWorld } from './world.js';
+import { getActiveMapId, getTerrainHeight, runwayLocalToWorld } from './world.js';
 
 function degToCardinal(deg) {
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -23,13 +23,21 @@ export class FlightHUD {
     this.cb = callbacks;
     this.buildDOM();
     this.miniCtx = this.el.minimapCanvas.getContext('2d');
-    this.bakedMap = this.bakeTerrainMinimap();
+    this.bakedMaps = new Map();
+    this.bakedMapId = null;
+    this.bakedMap = this.bakeTerrainMinimap(getActiveMapId());
   }
 
   /**
-   * Pre-bake archipelago terrain heightmap + central-difference hillshade + RWY 35 strip once at boot.
+   * Dynamically bake a dedicated 256x256 tactical radar heightmap per World Map
+   * (Tropics Archipelago, Japan Bay, Continental Paris Seine, or U-Shaped Alpine Fjord).
    */
-  bakeTerrainMinimap() {
+  bakeTerrainMinimap(mapId = 'tropics') {
+    if (this.bakedMaps.has(mapId)) {
+      this.bakedMapId = mapId;
+      this.bakedMap = this.bakedMaps.get(mapId);
+      return this.bakedMap;
+    }
     const c = document.createElement('canvas');
     c.width = MAP_TEX_SIZE;
     c.height = MAP_TEX_SIZE;
@@ -42,27 +50,38 @@ export class FlightHUD {
       const wz = -MAP_EXTENT + (py + 0.5) * stepWorld;
       for (let px = 0; px < MAP_TEX_SIZE; px++) {
         const wx = -MAP_EXTENT + (px + 0.5) * stepWorld;
-        const h = getTerrainHeight(wx, wz);
+        const h = getTerrainHeight(wx, wz, mapId);
         const idx = (py * MAP_TEX_SIZE + px) * 4;
 
         let r, g, b;
         if (h <= WATER_LEVEL) {
-          // Deep ocean -> shallow turquoise lagoon shelf
           const shallow = clamp(1 - (-h) / 7.5, 0, 1);
-          r = Math.round(11 + shallow * 24);
-          g = Math.round(62 + shallow * 108);
-          b = Math.round(108 + shallow * 64);
-        } else {
-          // Central-difference hillshade lit from NW
-          const hx = getTerrainHeight(wx + 8, wz) - getTerrainHeight(wx - 8, wz);
-          const hz = getTerrainHeight(wx, wz + 8) - getTerrainHeight(wx, wz - 8);
-          const shade = clamp(0.88 - (hx + hz) * 0.016, 0.58, 1.24);
-          if (h < 3.4) {
-            r = 228 * shade; g = 205 * shade; b = 152 * shade;
-          } else if (h < 36) {
-            r = 86 * shade; g = 156 * shade; b = 78 * shade;
+          if (mapId === 'paris') {
+            r = 26 + shallow * 24; g = 88 + shallow * 46; b = 126 + shallow * 36;
+          } else if (mapId === 'fjord') {
+            r = 10 + shallow * 16; g = 46 + shallow * 54; b = 88 + shallow * 46;
           } else {
-            r = 148 * shade; g = 132 * shade; b = 96 * shade;
+            r = 11 + shallow * 24; g = 62 + shallow * 108; b = 108 + shallow * 64;
+          }
+        } else {
+          const hx = getTerrainHeight(wx + 8, wz, mapId) - getTerrainHeight(wx - 8, wz, mapId);
+          const hz = getTerrainHeight(wx, wz + 8, mapId) - getTerrainHeight(wx, wz - 8, mapId);
+          const shade = clamp(0.88 - (hx + hz) * 0.016, 0.58, 1.24);
+          if (mapId === 'paris') {
+            // Warm Parisian limestone urban blocks + subtle boulevard grid shading
+            r = 186 * shade; g = 172 * shade; b = 146 * shade;
+          } else if (mapId === 'fjord') {
+            if (h > 95) { r = 216 * shade; g = 224 * shade; b = 232 * shade; }
+            else if (h > 36) { r = 74 * shade; g = 96 * shade; b = 86 * shade; }
+            else { r = 108 * shade; g = 116 * shade; b = 126 * shade; }
+          } else if (mapId === 'japan') {
+            if (h < 3.4) { r = 152 * shade; g = 148 * shade; b = 140 * shade; }
+            else if (h < 34) { r = 92 * shade; g = 136 * shade; b = 88 * shade; }
+            else { r = 72 * shade; g = 108 * shade; b = 76 * shade; }
+          } else {
+            if (h < 3.4) { r = 228 * shade; g = 205 * shade; b = 152 * shade; }
+            else if (h < 36) { r = 86 * shade; g = 156 * shade; b = 78 * shade; }
+            else { r = 148 * shade; g = 132 * shade; b = 96 * shade; }
           }
         }
         d[idx] = clamp(Math.round(r), 0, 255);
@@ -90,13 +109,18 @@ export class FlightHUD {
     ctx.lineTo(x1, y1);
     ctx.stroke();
 
-    // Green fuel buoy marker
-    const [fx, fy] = toPx(FUEL_BUOY.x, FUEL_BUOY.z);
-    ctx.fillStyle = '#44f298';
-    ctx.beginPath();
-    ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
-    ctx.fill();
+    // Regional buoy / landmark pin on radar
+    if (mapId === 'tropics') {
+      const [fx, fy] = toPx(FUEL_BUOY.x, FUEL_BUOY.z);
+      ctx.fillStyle = '#44f298';
+      ctx.beginPath();
+      ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
+    this.bakedMaps.set(mapId, c);
+    this.bakedMapId = mapId;
+    this.bakedMap = c;
     return c;
   }
 
@@ -590,6 +614,9 @@ export class FlightHUD {
     const altM = Math.max(0, Math.round(state.y));
     const altFt = Math.max(0, Math.round(state.y * 3.28084));
     const vsiFpm = Math.round(state.vy * 196.85);
+    if (mapSpec && mapSpec.id !== this.bakedMapId) {
+      this.bakeTerrainMinimap(mapSpec.id);
+    }
     if (mapSpec && planeSpec) {
       this.el.sortieLabel.textContent = `${mapSpec.badge} · ${planeSpec.name.toUpperCase()}`;
     } else {

@@ -121,6 +121,24 @@ export function getAircraftSpec(id) {
   return AIRCRAFT_CATALOG.find((a) => a.id === id) || AIRCRAFT_CATALOG[0];
 }
 
+function createSculptedWingGeometry(span, chord, thickness) {
+  const s = new THREE.Shape();
+  s.moveTo(-chord * 0.5, 0);
+  s.quadraticCurveTo(-chord * 0.25, thickness * 0.72, chord * 0.08, thickness * 0.52);
+  s.quadraticCurveTo(chord * 0.36, thickness * 0.22, chord * 0.5, 0);
+  s.quadraticCurveTo(chord * 0.15, -thickness * 0.18, -chord * 0.5, 0);
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: span,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.05,
+    bevelSegments: 2,
+  });
+  g.translate(0, 0, -span * 0.5);
+  g.rotateY(Math.PI * 0.5);
+  return g;
+}
+
 function makePropellerAssembly(bladeLen, bladeMat, hubMat, blurMat) {
   const g = new THREE.Group();
   const hub = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.52, 12), hubMat);
@@ -315,25 +333,33 @@ export function buildVariantExterior(id, shared) {
     keel.position.set(0, -0.62, -0.65);
     g.add(keel);
 
-    // High parasol heavy cargo wing + twin wingtip stabilizing pontoons
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(14.6, 0.28, 2.35), matCream);
+    // High parasol sculpted airfoil cargo wing + wingtip nav lights + twin stabilizing pontoons
+    const wing = new THREE.Mesh(createSculptedWingGeometry(14.6, 2.35, 0.34), matCream);
     wing.position.set(0, 1.48, -0.65);
     wing.castShadow = true;
     g.add(wing);
-    const wingStripe = new THREE.Mesh(new THREE.BoxGeometry(14.62, 0.08, 0.65), matPrimary);
-    wingStripe.position.set(0, 1.62, -1.35);
+    const wingStripe = new THREE.Mesh(new THREE.BoxGeometry(14.5, 0.06, 0.52), matPrimary);
+    wingStripe.position.set(0, 1.66, -1.22);
     g.add(wingStripe);
 
-    leftAileron = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.11, 0.48), matPrimary);
+    const portNav = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial({ color: '#ff3b30' }));
+    portNav.position.set(-7.35, 1.52, -0.65);
+    const stbdNav = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial({ color: '#38e86d' }));
+    stbdNav.position.set(7.35, 1.52, -0.65);
+    g.add(portNav, stbdNav);
+
+    leftAileron = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.09, 0.44), matPrimary);
     leftAileron.position.set(-5.2, 1.48, 0.62);
-    rightAileron = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.11, 0.48), matPrimary);
+    rightAileron = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.09, 0.44), matPrimary);
     rightAileron.position.set(5.2, 1.48, 0.62);
     g.add(leftAileron, rightAileron);
 
-    // Raised flight-deck greenhouse + twin engine nacelles
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.72, 1.9), matCanopy);
-    bridge.position.set(0, 0.96, -1.25);
-    g.add(bridge);
+    // Sculpted cockpit greenhouse frame + twin engine nacelles + exhaust stubs
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.68, 1.95), matCanopy);
+    bridge.position.set(0, 0.94, -1.25);
+    const bridgeRoof = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.12, 2.02), matPrimary);
+    bridgeRoof.position.set(0, 1.30, -1.25);
+    g.add(bridge, bridgeRoof);
 
     for (const s of [-1, 1]) {
       const nac = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 2.2, 12), matPrimary);
@@ -468,51 +494,70 @@ export function buildVariantExterior(id, shared) {
     redBand.position.set(0, -0.05, -0.65);
     g.add(blueBand, redBand);
 
-    // High-aspect straight storm wing
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(12.8, 0.21, 1.85), matCream);
+    // Sculpted high-aspect airfoil storm wing + French Aeropostale wingtip trim & nav lights
+    const wing = new THREE.Mesh(createSculptedWingGeometry(12.8, 1.88, 0.26), matCream);
     wing.position.set(0, 0.15, -0.45);
     wing.castShadow = true;
     g.add(wing);
+    for (const s of [-1, 1]) {
+      const tipTrim = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, 1.72), matPrimary);
+      tipTrim.position.set(s * 5.75, 0.16, -0.45);
+      g.add(tipTrim);
+    }
+    const mPort = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 8), new THREE.MeshBasicMaterial({ color: '#ff3b30' }));
+    mPort.position.set(-6.45, 0.18, -0.45);
+    const mStbd = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 8), new THREE.MeshBasicMaterial({ color: '#38e86d' }));
+    mStbd.position.set(6.45, 0.18, -0.45);
+    g.add(mPort, mStbd);
 
-    leftAileron = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.09, 0.42), matPrimary);
-    leftAileron.position.set(-4.6, 0.15, 0.58);
-    rightAileron = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.09, 0.42), matPrimary);
-    rightAileron.position.set(4.6, 0.15, 0.58);
+    leftAileron = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.40), matPrimary);
+    leftAileron.position.set(-4.4, 0.15, 0.56);
+    rightAileron = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.40), matPrimary);
+    rightAileron.position.set(4.4, 0.15, 0.56);
     g.add(leftAileron, rightAileron);
 
-    // Twin engine booms extending back to twin vertical tail fins + bridging elevator!
+    // Sculpted tapered twin engine booms + swept twin vertical fins + dorsal fillets!
     for (const s of [-1, 1]) {
-      const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 6.2, 10), matCream);
+      const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 6.2, 12), matCream);
       boom.rotation.x = Math.PI * 0.5;
       boom.position.set(s * 2.15, 0.12, 1.45);
       boom.castShadow = true;
       g.add(boom);
 
-      const cowl = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 1.25, 12), matPrimary);
+      const cowl = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.40, 1.35, 14), matPrimary);
       cowl.rotation.x = Math.PI * 0.5;
       cowl.position.set(s * 2.15, 0.12, -1.75);
-      g.add(cowl);
+      const cowlRing = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.06, 8, 16), matGold);
+      cowlRing.position.set(s * 2.15, 0.12, -2.36);
+      g.add(cowl, cowlRing);
 
       const p = makePropellerAssembly(0.96, matDark, matGold, matBlur);
-      p.group.position.set(s * 2.15, 0.12, -2.45);
+      p.group.position.set(s * 2.15, 0.12, -2.48);
       g.add(p.group);
       props.push(p);
 
-      const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.75, 1.25), matPrimary);
-      vFin.position.set(s * 2.15, 0.85, 4.15);
+      // Swept vertical fin using ExtrudeGeometry (not boxy plank!)
+      const finS = new THREE.Shape();
+      finS.moveTo(0, 0); finS.lineTo(1.5, 0); finS.lineTo(1.3, 1.72); finS.lineTo(0.45, 1.72); finS.closePath();
+      const finG = new THREE.ExtrudeGeometry(finS, { depth: 0.10, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1 });
+      finG.translate(-0.75, 0, -0.05);
+      finG.rotateY(-Math.PI * 0.5);
+      const vFin = new THREE.Mesh(finG, matPrimary);
+      vFin.position.set(s * 2.15, 0.10, 3.85);
       g.add(vFin);
-      const rud = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.62, 0.48), matCream);
-      rud.position.set(s * 2.15, 0.85, 4.92);
+
+      const rud = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.56, 0.44), matCream);
+      rud.position.set(s * 2.15, 0.92, 4.82);
       g.add(rud);
       rudders.push(rud);
     }
 
-    // Horizontal stabilizer spanning between twin booms
-    const hStab = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.12, 0.95), matCream);
+    // Sculpted airfoil horizontal stabilizer spanning between twin booms
+    const hStab = new THREE.Mesh(createSculptedWingGeometry(4.4, 0.98, 0.14), matCream);
     hStab.position.set(0, 0.48, 4.15);
     g.add(hStab);
-    elevator = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.08, 0.42), matPrimary);
-    elevator.position.set(0, 0.48, 4.72);
+    elevator = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.08, 0.38), matPrimary);
+    elevator.position.set(0, 0.48, 4.74);
     g.add(elevator);
 
     // Panoramic nose canopy
