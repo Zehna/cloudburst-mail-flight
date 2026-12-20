@@ -289,10 +289,10 @@ function syncCameraImmediate() {
     return;
   }
   if (cameraMode === 'cockpit') {
-    camera.fov = 62;
+    camera.fov = 64;
     camera.updateProjectionMatrix();
-    const eye = new THREE.Vector3(0, 1.48, 0.62).applyMatrix4(aircraft.group.matrixWorld);
-    const look = new THREE.Vector3(0, 1.12, -18).applyMatrix4(aircraft.group.matrixWorld);
+    const eye = new THREE.Vector3(0, 1.44, 0.72).applyMatrix4(aircraft.group.matrixWorld);
+    const look = new THREE.Vector3(0, 1.00, -18).applyMatrix4(aircraft.group.matrixWorld);
     camera.up.set(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
     camera.position.copy(eye);
     camera.lookAt(look);
@@ -344,16 +344,16 @@ function updateCamera(dt) {
   }
 
   if (cameraMode === 'cockpit') {
-    const targetFov = state.boosting || state.boostTimer > 0 ? 68 : 62;
+    const targetFov = state.boosting || state.boostTimer > 0 ? 70 : 64;
     camera.fov = damp(camera.fov, targetFov, 5, dt);
     camera.updateProjectionMatrix();
-    const eyeLocal = new THREE.Vector3(0, 1.48, 0.62);
+    const eyeLocal = new THREE.Vector3(0, 1.44, 0.72);
     if (state.shake > 0.01) {
       eyeLocal.x += (Math.random() - 0.5) * state.shake * 0.05;
       eyeLocal.y += (Math.random() - 0.5) * state.shake * 0.05;
     }
     const eye = eyeLocal.applyMatrix4(aircraft.group.matrixWorld);
-    const look = new THREE.Vector3(0, 1.12, -18).applyMatrix4(aircraft.group.matrixWorld);
+    const look = new THREE.Vector3(0, 1.00, -18).applyMatrix4(aircraft.group.matrixWorld);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
     camera.up.copy(up);
     camera.position.copy(eye);
@@ -391,13 +391,13 @@ function applyShotPreset(shot) {
     loadSortie(0, false);
     forcedShot = true;
     timeSec = 1.4;
-    // Poster hero orbit: Lighthouse & full runway RWY 35 cleanly LEFT, banking Kestrel biplane cleanly RIGHT-CENTER
-    state.x = 228;
-    state.y = 84;
-    state.z = -126;
-    state.yaw = 0.88;
-    state.pitch = 0.05;
-    state.roll = 0.24;
+    // Poster hero orbit: Lighthouse & full runway RWY 35 cleanly LEFT, larger banking Kestrel biplane RIGHT-CENTER
+    state.x = 202;
+    state.y = 76;
+    state.z = -106;
+    state.yaw = 0.78;
+    state.pitch = 0.06;
+    state.roll = 0.25;
     state.speed = 62;
     state.throttle = 0.80;
     aircraft.update(state, timeSec, 'chase', true);
@@ -405,8 +405,8 @@ function applyShotPreset(shot) {
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
       fov: 50,
-      pos: new THREE.Vector3(208, 86, -46),
-      look: new THREE.Vector3(162, 56, -210),
+      pos: new THREE.Vector3(198, 80, -48),
+      look: new THREE.Vector3(160, 56, -210),
     };
     return;
   }
@@ -471,9 +471,9 @@ function applyShotPreset(shot) {
     aircraft.update(state, timeSec, 'cockpit', true);
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
-      fov: 62,
-      pos: new THREE.Vector3(0, 1.48, 0.62).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(0, 1.12, -18).applyMatrix4(aircraft.group.matrixWorld),
+      fov: 64,
+      pos: new THREE.Vector3(0, 1.44, 0.72).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(0, 1.00, -18).applyMatrix4(aircraft.group.matrixWorld),
       rollUp: new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion),
     };
     return;

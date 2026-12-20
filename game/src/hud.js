@@ -431,8 +431,12 @@ export class FlightHUD {
     for (let i = 0; i < 4; i++) {
       lamps[i].className = `papi-lamp ${i < whiteCount ? 'white' : 'red'}`;
     }
-    const slopeStatus = glideslopeDeg < 2.2 ? 'TOO LOW' : glideslopeDeg > 4.4 ? 'HIGH' : 'ON PATH';
-    this.el.rwySlope.textContent = `GLIDE -${glideslopeDeg.toFixed(1)}° · ${slopeStatus}`;
+    const slopeStatus = rwyDistM > 320
+      ? 'INBOUND'
+      : glideslopeDeg < 2.2 ? 'TOO LOW' : glideslopeDeg > 4.4 ? 'HIGH' : 'ON PATH';
+    this.el.rwySlope.textContent = rwyDistM > 320
+      ? `HDG 347° · ${slopeStatus}`
+      : `GLIDE -${glideslopeDeg.toFixed(1)}° · ${slopeStatus}`;
 
     // Alert banner
     let alertText = '';

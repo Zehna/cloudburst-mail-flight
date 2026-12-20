@@ -164,10 +164,11 @@ function buildFoliage(rng) {
       if (y < 3.4) continue;
       if (isl.plateau) {
         const { u, v } = worldToRunwayLocal(x, z);
-        if (Math.abs(u) < RUNWAY.width * 0.5 + 24 && Math.abs(v) < RUNWAY.length * 0.5 + 28) continue;
+        // Keep full obstacle-free runway corridor & southern final approach path clear of trees
+        if (Math.abs(u) < RUNWAY.width * 0.5 + 34 && v > -RUNWAY.length * 0.5 - 28 && v < RUNWAY.length * 0.5 + 95) continue;
         // Keep lighthouse apron open
         const lhPos = runwayLocalToWorld(38, -RUNWAY.length * 0.42);
-        if (Math.hypot(x - lhPos.x, z - lhPos.z) < 22) continue;
+        if (Math.hypot(x - lhPos.x, z - lhPos.z) < 24) continue;
       }
       if (y < 22) {
         palmSpots.push({ x, y, z, s: 0.85 + rng() * 0.6, rot: rng() * Math.PI * 2 });
