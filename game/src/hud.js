@@ -4,7 +4,8 @@
  * scrolling HDG tape, ALT/SPD/VSI/WIND, Fuel/Hull/Throttle bars, boost speed-lines & cloud mist
  * overlays, SVG pitch ladder, 3D waypoint diamond, unobstructed title screen, and S/A/B/C debrief.
  */
-import { FUEL_BUOY, RUNWAY, SORTIES, WATER_LEVEL } from './config.js';
+import { FUEL_BUOY, RUNWAY, SORTIES, WATER_LEVEL, WORLD_MAPS } from './config.js';
+import { AIRCRAFT_CATALOG } from './fleet.js';
 import { clamp, wrapAngle, wrapDeg360 } from './random.js';
 import { getTerrainHeight, runwayLocalToWorld } from './world.js';
 
@@ -227,20 +228,24 @@ export class FlightHUD {
         </div>
       </div>
 
-      <!-- Title Screen Overlay -->
+      <!-- Title Screen Overlay (4 World Maps · 6 Aircraft Fleet · 3 Sorties) -->
       <div id="title-layer" class="title-screen hidden">
         <div class="title-head">
-          <span class="title-eyebrow">BEACON BLUFF COURIER SERVICE</span>
+          <span class="title-eyebrow">WORLD COURIER FLEET · 4 MAPS · 6 AIRCRAFT</span>
           <h1 class="title-logo">CLOUDBURST MAIL</h1>
-          <p class="title-sub">Tropical Float Biplane · 3 Sorties · Sunlit Archipelago</p>
+          <p class="title-sub">Tropics · Japan Bay · Paris Seine · Alpine Fjord</p>
         </div>
         <div class="title-dock glass-pill">
-          <div id="sortie-picker" class="sortie-picker"></div>
-          <button id="btn-play" class="btn-play">PLAY</button>
+          <div class="picker-strip" id="map-picker"><span class="picker-tag">WORLD</span></div>
+          <div class="picker-strip" id="fleet-picker"><span class="picker-tag">FLEET</span></div>
+          <div class="dock-row">
+            <div id="sortie-picker" class="sortie-picker"></div>
+            <button id="btn-play" class="btn-play">PLAY</button>
+          </div>
         </div>
       </div>
 
-      <!-- Courier Flight Log Debrief Modal (with S/A/B/C rating badge & 3 Sortie Stamps) -->
+      <!-- Courier Flight Log Debrief Modal (with S/A/B/C rating badge, 4 World Stamps & 6 Aircraft Fleet) -->
       <div id="debrief-layer" class="debrief-wrap hidden">
         <div class="debrief-card glass-pill">
           <div class="debrief-head-row">
@@ -253,6 +258,7 @@ export class FlightHUD {
           <p id="deb-reason" class="debrief-reason"></p>
           <div id="deb-grid" class="debrief-grid"></div>
           <div id="deb-stamps" class="debrief-stamps"></div>
+          <div id="deb-fleet" class="fleet-strip">WORLD FLEET · 6 PLAYABLE AIRCRAFT · 4 GLOBAL MAPS</div>
           <div class="debrief-btns">
             <button id="btn-deb-menu" class="btn-secondary">SORTIES</button>
             <button id="btn-deb-retry" class="btn-secondary">FLY AGAIN</button>
@@ -310,6 +316,8 @@ export class FlightHUD {
       rwyDist: this.root.querySelector('#rwy-dist'),
       papiLights: this.root.querySelector('#papi-lights'),
       rwySlope: this.root.querySelector('#rwy-slope'),
+      mapPicker: this.root.querySelector('#map-picker'),
+      fleetPicker: this.root.querySelector('#fleet-picker'),
       sortiePicker: this.root.querySelector('#sortie-picker'),
       btnPlay: this.root.querySelector('#btn-play'),
       debBadge: this.root.querySelector('#deb-badge'),
@@ -318,10 +326,30 @@ export class FlightHUD {
       debReason: this.root.querySelector('#deb-reason'),
       debGrid: this.root.querySelector('#deb-grid'),
       debStamps: this.root.querySelector('#deb-stamps'),
+      debFleet: this.root.querySelector('#deb-fleet'),
       btnDebMenu: this.root.querySelector('#btn-deb-menu'),
       btnDebRetry: this.root.querySelector('#btn-deb-retry'),
       btnDebNext: this.root.querySelector('#btn-deb-next'),
     };
+
+    WORLD_MAPS.forEach((m) => {
+      const btn = document.createElement('button');
+      btn.className = 'mini-chip';
+      btn.dataset.mapId = m.id;
+      btn.textContent = `${m.code} · ${m.badge}`;
+      btn.addEventListener('click', () => this.cb.onSelectMap && this.cb.onSelectMap(m.id));
+      this.el.mapPicker.appendChild(btn);
+    });
+
+    AIRCRAFT_CATALOG.forEach((a, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'mini-chip';
+      btn.dataset.planeId = a.id;
+      btn.textContent = `[${idx + 1}] ${a.name}`;
+      btn.title = `${a.role} — ${a.short}`;
+      btn.addEventListener('click', () => this.cb.onSelectAircraft && this.cb.onSelectAircraft(a.id));
+      this.el.fleetPicker.appendChild(btn);
+    });
 
     SORTIES.forEach((s) => {
       const btn = document.createElement('button');
@@ -501,7 +529,7 @@ export class FlightHUD {
     this.el.reticle.innerHTML = parts.join('');
   }
 
-  update(screen, state, sortie, rings, drops, cameraMode, muted, activeTarget, wpScreen, rwyThreshDistM, glideslopeDeg, fxState, timeSec) {
+  update(screen, state, sortie, rings, drops, cameraMode, muted, activeTarget, wpScreen, rwyThreshDistM, glideslopeDeg, fxState, timeSec, mapSpec = null, planeSpec = null) {
     this.el.titleLayer.classList.toggle('hidden', screen !== 'start');
     this.el.playLayer.classList.toggle('hidden', screen !== 'play');
     this.el.reticle.classList.toggle('hidden', screen !== 'play');
@@ -516,6 +544,16 @@ export class FlightHUD {
       this.el.sortiePicker.querySelectorAll('.sortie-chip').forEach((chip) => {
         chip.classList.toggle('active', Number(chip.dataset.sortieId) === sortie.id);
       });
+      if (mapSpec) {
+        this.el.mapPicker.querySelectorAll('.mini-chip').forEach((chip) => {
+          chip.classList.toggle('active', chip.dataset.mapId === mapSpec.id);
+        });
+      }
+      if (planeSpec) {
+        this.el.fleetPicker.querySelectorAll('.mini-chip').forEach((chip) => {
+          chip.classList.toggle('active', chip.dataset.planeId === planeSpec.id);
+        });
+      }
       return;
     }
 
@@ -552,7 +590,11 @@ export class FlightHUD {
     const altM = Math.max(0, Math.round(state.y));
     const altFt = Math.max(0, Math.round(state.y * 3.28084));
     const vsiFpm = Math.round(state.vy * 196.85);
-    this.el.sortieLabel.textContent = `${sortie.code} · ${sortie.title.toUpperCase()}`;
+    if (mapSpec && planeSpec) {
+      this.el.sortieLabel.textContent = `${mapSpec.badge} · ${planeSpec.name.toUpperCase()}`;
+    } else {
+      this.el.sortieLabel.textContent = `${sortie.code} · ${sortie.title.toUpperCase()}`;
+    }
     this.el.spdKt.textContent = String(spdKt);
     this.el.spdKt.style.color = state.stallWarning ? '#ff6958' : '#ffffff';
     this.el.thrPct.textContent = state.boosting ? 'BOOST!' : state.braking ? 'FLAPS/BRK' : `THR ${Math.round(state.throttle * 100)}%`;
@@ -672,14 +714,17 @@ export class FlightHUD {
         ['HULL INTEGRITY', `${t.hullPct}%`],
       ].map(([k, v]) => `<div class="debrief-cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
 
-      const completedCount = t.stampsCompleted ?? (isCrash ? sortie.id : sortie.id + 1);
-      const stampNames = ['01 REEF RINGS', '02 MAIL DROP', '03 SQUALL RUN'];
+      const completedCount = t.stampsCompleted ?? (isCrash ? 1 : 4);
+      const stampNames = ['01 TROPICS', '02 JAPAN', '03 PARIS', '04 FJORD'];
       this.el.debStamps.innerHTML = stampNames
         .map((lbl, idx) => {
           const done = idx < completedCount;
           return `<div class="stamp-pill ${done ? 'done' : ''}">${lbl} ${done ? '✓' : '·'}</div>`;
         })
         .join('');
+      if (this.el.debFleet && planeSpec) {
+        this.el.debFleet.textContent = `AIRFRAME: ${planeSpec.name.toUpperCase()} · 6-AIRCRAFT WORLD FLEET · 4 GLOBAL MAPS`;
+      }
     }
   }
 }

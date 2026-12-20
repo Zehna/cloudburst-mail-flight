@@ -8,7 +8,10 @@ import { AIRCRAFT, FUEL_BUOY, RUNWAY, SEA_ARCH, WATER_LEVEL } from './config.js'
 import { clamp, damp, dampAngle, wrapAngle } from './random.js';
 import { getTerrainHeight, getTerrainNormal, worldToRunwayLocal } from './world.js';
 
-export function createInitialFlightState(sortie) {
+export function createInitialFlightState(sortie, planeSpec = null) {
+  const fuelCap = planeSpec?.fuelCap ?? 100;
+  const startFuel = Math.min(fuelCap, (sortie.startFuel / 100) * fuelCap);
+  const cargoMax = planeSpec?.cargoSlots ?? 6;
   return {
     x: 42,
     y: 86,
@@ -20,7 +23,8 @@ export function createInitialFlightState(sortie) {
     throttle: AIRCRAFT.defaultThrottle,
     boosting: false,
     boostTimer: 0,
-    fuel: sortie.startFuel,
+    fuel: startFuel,
+    fuelCap,
     hull: 100,
     score: 0,
     combo: 1,
@@ -28,7 +32,8 @@ export function createInitialFlightState(sortie) {
     elapsed: 0,
     ringsCleared: 0,
     dropsHit: 0,
-    cargoCount: 6,
+    cargoCount: cargoMax,
+    cargoMax,
     archBonusEarned: false,
     activeParcels: [],
     pitchInput: 0,
@@ -60,9 +65,18 @@ export function createInitialFlightState(sortie) {
  * Advance aircraft physics by fixed dt (seconds).
  * Emits event list so audio/VFX can trigger crisp sounds, sparks, splashes, and bursts.
  */
-export function stepFlight(state, input, sortie, rings, drops, colliders, dt, timeSec) {
+export function stepFlight(state, input, sortie, rings, drops, colliders, dt, timeSec, planeSpec = null) {
   const events = [];
   if (state.paused || state.ended) return events;
+
+  const KT_TO_MS = 0.514444;
+  const specMaxMs = planeSpec ? planeSpec.maxSpeedKt * KT_TO_MS : AIRCRAFT.maxSpeed;
+  const specBoostMs = planeSpec ? planeSpec.boostSpeedKt * KT_TO_MS : AIRCRAFT.boostSpeed;
+  const specStallMs = planeSpec ? planeSpec.stallKt * KT_TO_MS : AIRCRAFT.stallSpeed;
+  const specClimbMult = planeSpec?.climbMult ?? 1.0;
+  const specRollMult = planeSpec?.rollMult ?? 1.0;
+  const specWindResist = planeSpec?.crosswindResist ?? 0.25;
+  const fuelMax = state.fuelCap ?? 100;
 
   // Brief impact hitstop freeze-frame (60 ms) for visceral glancing hits
   if (state.hitstop > 0) {
@@ -100,17 +114,18 @@ export function stepFlight(state, input, sortie, rings, drops, colliders, dt, ti
   const burnRate = state.fuel > 0
     ? (state.boosting ? AIRCRAFT.fuelBurnBoost : AIRCRAFT.fuelBurnCruise * state.throttle)
     : 0;
-  state.fuel = clamp(state.fuel - burnRate * 100 * dt, 0, 100);
+  state.fuel = clamp(state.fuel - burnRate * 100 * dt, 0, fuelMax);
   if (state.fuel <= 0.1) {
     state.throttle = damp(state.throttle, 0, 2.0, dt);
     state.boosting = false;
   }
 
-  // Attitude integration + weight-shedding agility (-70 kg/crate -> +18% climb, +16% roll)
+  // Attitude integration + fleet profile + weight-shedding agility (-70 kg/crate -> +18% climb, +16% roll)
   const grounded = state.onRunway || state.onWater;
-  const shedFrac = clamp((6 - (state.cargoCount ?? 6)) / 6, 0, 1);
-  const rollAgility = 1 + shedFrac * 0.16;
-  const climbAgility = 1 + shedFrac * 0.18;
+  const cargoMax = Math.max(1, state.cargoMax ?? 6);
+  const shedFrac = clamp((cargoMax - (state.cargoCount ?? cargoMax)) / cargoMax, 0, 1);
+  const rollAgility = (1 + shedFrac * 0.16) * specRollMult;
+  const climbAgility = (1 + shedFrac * 0.18) * specClimbMult;
   const hullRollPull = !grounded && state.hull < 70 ? 0.075 * (1 - state.hull / 70) : 0;
 
   const rollSpeedScale = clamp(state.speed / 48, 0.45, 1.15);
@@ -151,11 +166,12 @@ export function stepFlight(state, input, sortie, rings, drops, colliders, dt, ti
   const yawRate = grounded ? state.yawInput * 0.85 : bankTurn + adverseYaw + state.yawInput * AIRCRAFT.rudderRate;
   state.yaw = wrapAngle(state.yaw + yawRate * dt);
 
-  // Energy-trading airspeed physics + damaged engine sputter (<40% hull)
-  const targetMax = state.boosting || state.boostTimer > 0 ? AIRCRAFT.boostSpeed : AIRCRAFT.maxSpeed;
+  // Energy-trading airspeed physics + fleet max/boost envelope + damaged engine sputter (<40% hull)
+  const targetMax = state.boosting || state.boostTimer > 0 ? specBoostMs : specMaxMs;
   const sputterFactor = state.hull < 40 ? (Math.sin(timeSec * 29.0) > 0.2 ? 0.94 : 0.62) : 1.0;
+  const speedRatio = specMaxMs / AIRCRAFT.maxSpeed;
   const thrustAccel = state.fuel > 0
-    ? state.throttle * (state.boosting ? 25.6 : 19.2) * (state.boosting ? 1.12 : 1.0) * (1 + shedFrac * 0.09) * sputterFactor
+    ? state.throttle * (state.boosting ? 25.6 : 19.2) * speedRatio * (state.boosting ? 1.12 : 1.0) * (1 + shedFrac * 0.09) * sputterFactor
     : 0;
   const geDragFactor = 1 - state.groundEffect * 0.18;
   const surfaceDrag = state.onWater ? 0.012 * state.speed * state.speed : 0;
@@ -169,18 +185,18 @@ export function stepFlight(state, input, sortie, rings, drops, colliders, dt, ti
     targetMax
   );
 
-  // Arcade stall protection: buffet + gentle nose-drop warning when airborne below 47 kt
-  state.stallWarning = !grounded && state.speed < AIRCRAFT.stallSpeed;
+  // Arcade stall protection scaled to active fleet aircraft stall speed
+  state.stallWarning = !grounded && state.speed < specStallMs;
   if (state.stallWarning) {
     state.pitch = damp(state.pitch, -0.22, 1.85, dt);
     state.shake = Math.max(state.shake, 0.26);
   }
 
-  // Wind drift + gusts
+  // Wind drift + gusts attenuated by aircraft crosswind stability (Mirage-36 shines in storms!)
   const windRad = (sortie.windDirDeg * Math.PI) / 180;
   const gust = Math.sin(timeSec * 0.75) * sortie.gustStrength * 2.2;
   const windMs = sortie.windSpeedKt * 0.5144;
-  const windFactor = grounded ? 0.1 : 0.45;
+  const windFactor = (grounded ? 0.1 : 0.45) * (1 - specWindResist * 0.55);
   const windX = Math.sin(windRad) * (windMs + gust) * windFactor;
   const windZ = Math.cos(windRad) * (windMs + gust) * windFactor;
 

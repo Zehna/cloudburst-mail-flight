@@ -12,6 +12,7 @@ import {
   createWingTextures,
   createWingUndersideTexture,
 } from './textures.js';
+import { buildVariantExterior, getAircraftSpec } from './fleet.js';
 import { wrapDeg360 } from './random.js';
 
 function createAirfoilGeometry(span, chord, thickness) {
@@ -618,6 +619,21 @@ export function createAircraft() {
   pCtx.fillText('MAIL SERVICE · NO. 42', 128, 44);
   const plaqueTex = new THREE.CanvasTexture(plaqueC);
   plaqueTex.colorSpace = THREE.SRGBColorSpace;
+  function paintPlaque(spec) {
+    pCtx.fillStyle = '#a87d32';
+    pCtx.fillRect(0, 0, 256, 64);
+    pCtx.strokeStyle = '#3b280e';
+    pCtx.lineWidth = 4;
+    pCtx.strokeRect(4, 4, 248, 56);
+    pCtx.fillStyle = '#241706';
+    pCtx.font = 'bold 21px ui-monospace, monospace';
+    pCtx.textAlign = 'center';
+    pCtx.textBaseline = 'middle';
+    pCtx.fillText(spec.name.toUpperCase(), 128, 22);
+    pCtx.font = 'bold 13px ui-monospace, monospace';
+    pCtx.fillText(spec.plaqueSub || 'MAIL SERVICE · NO. 42', 128, 44);
+    plaqueTex.needsUpdate = true;
+  }
   const plaqueMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.19, 0.046),
     new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.34, metalness: 0.72, envMapIntensity: 0.9 })
@@ -856,11 +872,63 @@ export function createAircraft() {
     }
   }
 
+  // Separate Kestrel M-4 exterior children from shared cockpit/anchors so any of the 6 fleet aircraft can swap cleanly!
+  const sharedCockpitSet = new Set([
+    coaming,
+    windscreen,
+    arch,
+    glare,
+    pilotGroup,
+    cockpitPanel,
+    cockpitGlow,
+    leftTipAnchor,
+    rightTipAnchor,
+  ]);
+  const kestrelExterior = new THREE.Group();
+  kestrelExterior.name = 'KestrelExterior';
+  for (const ch of [...root.children]) {
+    if (!sharedCockpitSet.has(ch)) kestrelExterior.add(ch);
+  }
+  root.add(kestrelExterior);
+
+  const variantExteriors = new Map();
+  let activeAircraftId = 'kestrel';
+  let activeVariant = null;
+
+  function setAircraftId(id) {
+    const spec = getAircraftSpec(id);
+    activeAircraftId = spec.id;
+    paintPlaque(spec);
+
+    kestrelExterior.visible = activeAircraftId === 'kestrel';
+    for (const v of variantExteriors.values()) v.group.visible = false;
+
+    if (activeAircraftId === 'kestrel') {
+      activeVariant = null;
+      leftTipAnchor.position.set(-5.7, 2.56, -0.18);
+      rightTipAnchor.position.set(5.7, 2.56, -0.18);
+    } else {
+      let v = variantExteriors.get(activeAircraftId);
+      if (!v) {
+        v = buildVariantExterior(activeAircraftId, { blurTex });
+        variantExteriors.set(activeAircraftId, v);
+        root.add(v.group);
+      }
+      activeVariant = v;
+      v.group.visible = true;
+      leftTipAnchor.position.copy(v.tipL);
+      rightTipAnchor.position.copy(v.tipR);
+    }
+    return spec;
+  }
+
   return {
     group: root,
     pilotGroup,
     leftTipAnchor,
     rightTipAnchor,
+    setAircraftId,
+    getAircraftId: () => activeAircraftId,
     update(state, timeSec, cameraMode, forceDialRefresh = false) {
       // Orientation uses YXZ order: heading yaw, pitch nose, banking roll
       root.position.set(state.x, state.y, state.z);
@@ -869,8 +937,30 @@ export function createAircraft() {
       // Spinning propeller + dynamic blur opacity (engine sputters below 40% hull)
       const sputter = state.hull < 40 ? (Math.sin(timeSec * 29.0) > 0.25 ? 1.0 : 0.35) : 1.0;
       const rpm = (14 + state.throttle * 34 + (state.boosting ? 18 : 0)) * sputter;
+      const blurOp = Math.min(0.88, (0.30 + state.throttle * 0.55) * (0.7 + 0.3 * sputter));
+
+      if (activeVariant) {
+        // Hide variant exterior nose when inside cockpit view so brass 6-dial dash & windscreen stay 100% clear!
+        activeVariant.group.visible = cameraMode !== 'cockpit';
+        kestrelExterior.visible = cameraMode === 'cockpit';
+        for (const p of activeVariant.props) {
+          p.group.rotation.z += rpm * 0.05;
+          p.disc.material.opacity = blurOp;
+        }
+        if (activeVariant.leftAileron) activeVariant.leftAileron.rotation.x = state.rollInput * 0.42;
+        if (activeVariant.rightAileron) activeVariant.rightAileron.rotation.x = -state.rollInput * 0.42;
+        if (activeVariant.elevator) activeVariant.elevator.rotation.x = -state.pitchInput * 0.40;
+        for (const r of activeVariant.rudders) r.rotation.y = state.yawInput * 0.42;
+        const cratesLeft = state.cargoCount ?? 6;
+        for (let i = 0; i < activeVariant.cargoCrates.length; i++) {
+          activeVariant.cargoCrates[i].visible = i < cratesLeft;
+        }
+      } else {
+        kestrelExterior.visible = true;
+      }
+
       propGroup.rotation.z += rpm * 0.045;
-      blurDisc.material.opacity = Math.min(0.88, (0.30 + state.throttle * 0.55) * (0.7 + 0.3 * sputter));
+      blurDisc.material.opacity = blurOp;
 
       // Under-belly mail cargo rack visibility synced 1-by-1 to remaining crates (0..6)
       const cratesLeft = state.cargoCount ?? 6;
@@ -884,9 +974,13 @@ export function createAircraft() {
       elevator.rotation.x = -state.pitchInput * 0.44;
       rudder.rotation.y = state.yawInput * 0.42;
 
-      // Hide pilot silhouette & leather coaming when inside cockpit camera so nothing blocks the 6 lit dials
-      pilotGroup.visible = cameraMode !== 'cockpit';
-      coaming.visible = cameraMode !== 'cockpit';
+      // Hide pilot silhouette & leather coaming when inside cockpit camera or closed-canopy variant
+      pilotGroup.visible = cameraMode !== 'cockpit' && !activeVariant;
+      coaming.visible = cameraMode !== 'cockpit' && !activeVariant;
+      windscreen.visible = cameraMode === 'cockpit' || !activeVariant;
+      arch.visible = cameraMode === 'cockpit' || !activeVariant;
+      glare.visible = cameraMode === 'cockpit' || !activeVariant;
+      cockpitPanel.visible = cameraMode === 'cockpit' || !activeVariant;
       if (pilotGroup.visible) {
         headGroup.rotation.y = -state.roll * 0.35;
         for (let i = 0; i < scarfSegs.length; i++) {

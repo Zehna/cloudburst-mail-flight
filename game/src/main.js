@@ -4,7 +4,9 @@
  * cloud-pass mist / boost speed-lines / distant squall lightning, and deterministic ?shot= presets.
  */
 import * as THREE from '../vendor/three.module.min.js';
-import { RUNWAY, SORTIES, WEATHER_PRESETS } from './config.js';
+import { getWorldMapSpec, RUNWAY, SORTIES, WEATHER_PRESETS } from './config.js';
+import { AIRCRAFT_CATALOG, getAircraftSpec } from './fleet.js';
+import { capRendererPixelRatio, readPerfBudget } from './optimizer.js';
 import { createAircraft } from './aircraft.js';
 import { buildWorld, runwayLocalToWorld } from './world.js';
 import { createSkyDomeMaterial } from './shaders.js';
@@ -15,7 +17,9 @@ import { FlightHUD } from './hud.js';
 import { clamp, damp } from './random.js';
 
 const params = new URLSearchParams(window.location.search);
-const shotParam = params.get('shot'); // start | play | cockpit | approach | storm | end
+const shotParam = params.get('shot'); // start | play | cockpit | approach | paris | end
+const mapParam = params.get('map') || 'tropics'; // tropics | japan | paris | fjord
+const planeParam = params.get('plane') || 'kestrel'; // kestrel | swallow | albatross | shinden | mirage | zephyr
 const seedParam = Number(params.get('seed') ?? '1') || 1;
 
 const canvas = document.getElementById('game');
@@ -36,7 +40,7 @@ function detectSoftwareRenderer(gl) {
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const isSoftwareGL = !shotParam && detectSoftwareRenderer(renderer.getContext());
-renderer.setPixelRatio(isSoftwareGL ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+capRendererPixelRatio(renderer, 1.5, isSoftwareGL);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
@@ -110,10 +114,12 @@ const vfx = new FlightVFX(scene);
 const audio = new FlightAudio();
 
 let sortieIndex = 0;
+let currentMapSpec = getWorldMapSpec(mapParam);
+let currentPlaneSpec = getAircraftSpec(planeParam);
 let currentSortie = SORTIES[0];
-let currentPreset = WEATHER_PRESETS[currentSortie.weather];
+let currentPreset = WEATHER_PRESETS[currentMapSpec.weather] || WEATHER_PRESETS[currentSortie.weather];
 let world = null;
-let state = createInitialFlightState(currentSortie);
+let state = createInitialFlightState(currentSortie, currentPlaneSpec);
 let screen = 'start'; // start | play | end
 let cameraMode = 'chase'; // chase | cockpit | wing
 let timeSec = 0;
@@ -150,14 +156,18 @@ function applyLighting(preset) {
   buildProceduralEnvMap(preset);
 }
 
-function loadSortie(idx, goPlay = false) {
+function loadSortie(idx, goPlay = false, mapOverride = null, planeOverride = null) {
   sortieIndex = (idx + SORTIES.length) % SORTIES.length;
   currentSortie = SORTIES[sortieIndex];
-  currentPreset = WEATHER_PRESETS[currentSortie.weather];
+  if (mapOverride) currentMapSpec = getWorldMapSpec(mapOverride);
+  if (planeOverride) currentPlaneSpec = getAircraftSpec(planeOverride);
+  aircraft.setAircraftId(currentPlaneSpec.id);
+  const weatherKey = currentMapSpec.id === 'tropics' ? currentSortie.weather : currentMapSpec.weather;
+  currentPreset = WEATHER_PRESETS[weatherKey] || WEATHER_PRESETS.golden;
   if (world) world.dispose();
   applyLighting(currentPreset);
-  world = buildWorld(scene, currentPreset, currentSortie, seedParam);
-  state = createInitialFlightState(currentSortie);
+  world = buildWorld(scene, currentPreset, currentSortie, seedParam, currentMapSpec.id);
+  state = createInitialFlightState(currentSortie, currentPlaneSpec);
   forcedShot = false;
   shotCamOverride = null;
   cameraMode = 'chase';
@@ -166,7 +176,7 @@ function loadSortie(idx, goPlay = false) {
   aircraft.update(state, 0.2, cameraMode, true);
   vfx.seedTrails(aircraft);
   syncCameraImmediate();
-  announce(`${currentSortie.title} ready.`);
+  announce(`${currentMapSpec.name} · ${currentPlaneSpec.name} ready.`);
 }
 
 function cycleCamera() {
@@ -184,6 +194,16 @@ function cycleCamera() {
 }
 
 const hud = new FlightHUD(hudRoot, {
+  onSelectMap(mapId) {
+    audio.unlock();
+    audio.playClick();
+    loadSortie(sortieIndex, false, mapId, currentPlaneSpec.id);
+  },
+  onSelectAircraft(planeId) {
+    audio.unlock();
+    audio.playClick();
+    loadSortie(sortieIndex, false, currentMapSpec.id, planeId);
+  },
   onSelectSortie(id) {
     audio.unlock();
     audio.playClick();
@@ -245,9 +265,21 @@ window.addEventListener('keydown', (e) => {
   } else if ((e.code === 'KeyF' || e.code === 'Enter') && screen === 'play' && !state.ended) {
     inputState.dropParcel = true;
   }
-  if (e.code === 'Digit1') loadSortie(0, screen === 'play');
-  if (e.code === 'Digit2') loadSortie(1, screen === 'play');
-  if (e.code === 'Digit3') loadSortie(2, screen === 'play');
+  if (e.code >= 'Digit1' && e.code <= 'Digit6') {
+    const idx = Number(e.code.slice(5)) - 1;
+    const spec = AIRCRAFT_CATALOG[idx];
+    if (spec) {
+      currentPlaneSpec = aircraft.setAircraftId(spec.id);
+      if (screen === 'start') loadSortie(sortieIndex, false, currentMapSpec.id, spec.id);
+      else {
+        state.cargoMax = spec.cargoSlots;
+        state.cargoCount = Math.min(state.cargoCount ?? spec.cargoSlots, spec.cargoSlots);
+        state.fuelCap = spec.fuelCap;
+        state.bannerText = `AIRCRAFT: ${spec.name.toUpperCase()} (${spec.maxSpeedKt} KT)`;
+        state.bannerTimer = 2.0;
+      }
+    }
+  }
   if (e.code === 'Enter' && screen === 'start') {
     screen = 'play';
     audio.playClick();
@@ -569,7 +601,7 @@ function applyShotPreset(shot) {
   }
 
   if (shot === 'cockpit') {
-    loadSortie(0, true);
+    loadSortie(0, true, mapParam || 'japan', planeParam || 'shinden');
     forcedShot = true;
     timeSec = 4.2;
     cameraMode = 'cockpit';
@@ -580,23 +612,58 @@ function applyShotPreset(shot) {
     state.fuel = 72;
     state.hull = 94;
     state.elapsed = 78.4;
-    state.speed = 66; // ~128 kt
-    state.throttle = 0.80;
-    // Panoramic open cockpit framing slim wooden struts, curved glass, 6 backlit dials, radar, Ring 12 & Lighthouse!
-    const pos = runwayLocalToWorld(-2, 265);
+    state.speed = 68; // ~132 kt
+    state.throttle = 0.82;
+    // Panoramic open brass cockpit framing Giant Sea Torii + Snow-Capped Mt. Fuji + 5-Tier Pagoda!
+    const isJapan = currentMapSpec.id === 'japan';
+    const pos = isJapan ? runwayLocalToWorld(-2, 295) : runwayLocalToWorld(-2, 265);
     state.x = pos.x;
-    state.y = 56;
+    state.y = isJapan ? 30.5 : 56;
     state.z = pos.z;
     state.yaw = RUNWAY.headingRad;
-    state.pitch = -0.04;
-    state.roll = 0.03;
+    state.pitch = isJapan ? -0.015 : -0.04;
+    state.roll = 0.025;
     aircraft.update(state, timeSec, 'cockpit', true);
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
       fov: 62,
       pos: new THREE.Vector3(0, 1.52, 0.66).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(0, 1.03, -18).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(0, isJapan ? 1.12 : 1.03, -18).applyMatrix4(aircraft.group.matrixWorld),
       rollUp: new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion),
+    };
+    return;
+  }
+
+  if (shot === 'paris') {
+    loadSortie(2, true, 'paris', planeParam || 'mirage');
+    forcedShot = true;
+    timeSec = 5.4;
+    world.rings.forEach((r) => { r.cleared = true; });
+    world.rings[11].group.visible = false;
+    state.ringsCleared = 12;
+    state.score = 7840;
+    state.combo = 5;
+    state.fuel = 68;
+    state.hull = 96;
+    state.elapsed = 92.5;
+    state.speed = 54; // ~105 kt approach speed
+    state.throttle = 0.62;
+    // Paris Seine Horizon Golden Dusk final approach in Twin-Boom Mirage-36!
+    // Frames Eiffel Tower + Volumetric Beacon, Arc de Triomphe, Cathedral, Haussmann, Seine Bridges & PAPI 2W/2R!
+    const pos = runwayLocalToWorld(-4, 178);
+    state.x = pos.x;
+    state.y = 35.8;
+    state.z = pos.z;
+    state.yaw = RUNWAY.headingRad - 0.02;
+    state.pitch = -0.056;
+    state.roll = -0.08;
+    aircraft.update(state, timeSec, 'chase', true);
+    vfx.seedTrails(aircraft);
+    aircraft.group.updateMatrixWorld(true);
+    shotCamOverride = {
+      fov: 54,
+      pos: new THREE.Vector3(-4.2, 4.6, 15.2).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(8.5, 4.2, -88).applyMatrix4(aircraft.group.matrixWorld),
     };
     return;
   }
@@ -635,9 +702,9 @@ function applyShotPreset(shot) {
   }
 
   if (shot === 'end') {
-    // Shot 4: Courier Flight Log Debrief — Kestrel M-4 parked cleanly on RWY 35 at Golden Hour dusk
-    // with volumetric lighthouse god-ray, glowing hangar & smoking volcano framing the left half!
-    loadSortie(0, true);
+    // Shot 4: World Fleet Courier Flight Log Debrief on Map 04 (Coastal Metropolis & Alpine Fjord)
+    // Parked Albatross C-9 Twin-Prop Flying Boat on RWY 35 facing the 260m Orange Bridge, Art-Deco Towers & Fjord Peaks!
+    loadSortie(0, true, mapParam || 'fjord', planeParam || 'albatross');
     forcedShot = true;
     timeSec = 4.6;
     screen = 'end';
@@ -647,24 +714,24 @@ function applyShotPreset(shot) {
     });
     const parkPos = runwayLocalToWorld(-4, 56);
     state.x = parkPos.x;
-    state.y = RUNWAY.elevation + 2.15;
+    state.y = RUNWAY.elevation + (currentPlaneSpec.id === 'albatross' ? 1.55 : 2.15);
     state.z = parkPos.z;
-    state.yaw = RUNWAY.headingRad - 0.58;
-    state.pitch = 0.04;
+    state.yaw = RUNWAY.headingRad - 0.56;
+    state.pitch = 0.03;
     state.roll = 0;
     state.speed = 0;
     state.throttle = 0.18;
-    state.cargoCount = 2;
+    state.cargoCount = 4;
     state.onRunway = true;
     state.ringsCleared = 12;
     state.score = 9680;
-    state.fuel = 60;
+    state.fuel = 118;
     state.hull = 96;
     state.elapsed = 102.4;
     state.ended = true;
-    state.endBadge = 'COURIER FLIGHT LOG · RANK S';
+    state.endBadge = 'WORLD FLEET LOG · RANK S';
     state.endTitle = 'Mail Delivered!';
-    state.endReason = 'Beacon Bluff RWY 35 secured · All 3 Archipelago Sorties stamped.';
+    state.endReason = 'Fjord Coastal RWY 35 secured · All 4 World Maps stamped.';
     state.telemetry = {
       rating: 'PERFECT',
       grade: 'S',
@@ -673,23 +740,21 @@ function applyShotPreset(shot) {
       pitchDeg: '3.1',
       speedKt: 58,
       timeSec: '102.4',
-      fuelPct: 60,
+      fuelPct: 81,
       hullPct: 96,
       score: 9680,
       fuelBonus: 480,
       hullBonus: 576,
-      stampsCompleted: 3,
+      stampsCompleted: 4,
     };
     aircraft.update(state, timeSec, 'chase', true);
     aircraft.group.updateMatrixWorld(true);
-    // Hero 3/4 left-foreground framing: full Kestrel M-4 sits cleanly in the left half,
-    // volumetric lighthouse + coastal windmill + volcano behind, right half reserved for Flight Log!
-    const camPos = runwayLocalToWorld(-14, 78);
-    const lookPt = runwayLocalToWorld(32, 16);
+    const camPos = runwayLocalToWorld(-18, 84);
+    const lookPt = runwayLocalToWorld(38, -22);
     shotCamOverride = {
       fov: 50,
-      pos: new THREE.Vector3(camPos.x, RUNWAY.elevation + 5.8, camPos.z),
-      look: new THREE.Vector3(lookPt.x, RUNWAY.elevation + 8.6, lookPt.z),
+      pos: new THREE.Vector3(camPos.x, RUNWAY.elevation + 6.4, camPos.z),
+      look: new THREE.Vector3(lookPt.x, RUNWAY.elevation + 15.5, lookPt.z),
     };
     return;
   }
@@ -713,7 +778,7 @@ function tick(now) {
       readInputs();
       accum += rawDt;
       while (accum >= FIXED_DT) {
-        const events = stepFlight(state, inputState, currentSortie, world.rings, world.drops, world.colliders, FIXED_DT, timeSec);
+        const events = stepFlight(state, inputState, currentSortie, world.rings, world.drops, world.colliders, FIXED_DT, timeSec, currentPlaneSpec);
         for (const ev of events) {
           if (ev.type === 'ring') {
             audio.playRing(ev.combo);
@@ -776,7 +841,9 @@ function tick(now) {
     rwMetrics.distM,
     rwMetrics.glideslopeDeg,
     fxState,
-    timeSec
+    timeSec,
+    currentMapSpec,
+    currentPlaneSpec
   );
 
   renderer.render(scene, camera);
@@ -793,6 +860,8 @@ window.__CLOUDBURST__ = {
   getState: () => ({
     screen,
     shot: shotParam,
+    map: currentMapSpec.id,
+    plane: currentPlaneSpec.id,
     cameraMode,
     sortie: currentSortie.title,
     x: Math.round(state.x),
@@ -804,6 +873,7 @@ window.__CLOUDBURST__ = {
     fuel: Math.round(state.fuel),
     hull: Math.round(state.hull),
     colliders: world?.colliders?.length ?? 0,
+    perf: readPerfBudget(renderer),
   }),
 };
 
