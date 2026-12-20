@@ -1,18 +1,19 @@
 /**
- * Arcade-sim flight physics, wind gusts, swept ring-pass collision, mail drop ballistics,
- * fuel & hull damage loop, and runway touchdown / crash telemetry.
+ * Arcade-sim flight physics (v4): energy trading, coordinated bank + adverse yaw,
+ * bank lift-loss, ground-effect flare cushion, +-PI-safe dampAngle, 3D obstacle colliders,
+ * Sea Arch "Thread The Needle" bonus, physical glancing bounce + hitstop, seaplane water
+ * landing & sea takeoff, and S/A/B/C landing debrief telemetry.
  */
-import { AIRCRAFT, FUEL_BUOY, RUNWAY, WATER_LEVEL } from './config.js';
-import { clamp, damp, wrapAngle } from './random.js';
-import { getTerrainHeight, worldToRunwayLocal } from './world.js';
+import { AIRCRAFT, FUEL_BUOY, RUNWAY, SEA_ARCH, WATER_LEVEL } from './config.js';
+import { clamp, damp, dampAngle, wrapAngle } from './random.js';
+import { getTerrainHeight, getTerrainNormal, worldToRunwayLocal } from './world.js';
 
 export function createInitialFlightState(sortie) {
-  // Spawn over turquoise southern reef lined up toward Ring 1 and Beacon Bluff lighthouse
   return {
     x: 42,
     y: 86,
     z: 350,
-    yaw: 0.24,      // facing toward Ring 1 & Beacon Bluff
+    yaw: 0.24,
     pitch: -0.02,
     roll: -0.06,
     speed: 58,      // m/s (~113 kt)
@@ -27,15 +28,22 @@ export function createInitialFlightState(sortie) {
     elapsed: 0,
     ringsCleared: 0,
     dropsHit: 0,
+    archBonusEarned: false,
     activeParcels: [],
     pitchInput: 0,
     rollInput: 0,
+    prevRollInput: 0,
     yawInput: 0,
     braking: false,
     stallWarning: false,
     lowAltWarning: false,
     refueling: false,
+    groundEffect: 0,
     onRunway: false,
+    onWater: false,
+    hitstop: 0,
+    bannerText: '',
+    bannerTimer: 0,
     ended: false,
     paused: false,
     endReason: null,
@@ -49,11 +57,17 @@ export function createInitialFlightState(sortie) {
 
 /**
  * Advance aircraft physics by fixed dt (seconds).
- * Emits event list so audio/VFX can trigger crisp sounds & bursts cleanly.
+ * Emits event list so audio/VFX can trigger crisp sounds, sparks, splashes, and bursts.
  */
-export function stepFlight(state, input, sortie, rings, drops, dt, timeSec) {
+export function stepFlight(state, input, sortie, rings, drops, colliders, dt, timeSec) {
   const events = [];
   if (state.paused || state.ended) return events;
+
+  // Brief impact hitstop freeze-frame (60 ms) for visceral glancing hits
+  if (state.hitstop > 0) {
+    state.hitstop = Math.max(0, state.hitstop - dt);
+    return events;
+  }
 
   state.elapsed += dt;
   if (state.comboTimer > 0) {
@@ -61,18 +75,21 @@ export function stepFlight(state, input, sortie, rings, drops, dt, timeSec) {
     if (state.comboTimer === 0) state.combo = 1;
   }
   if (state.boostTimer > 0) state.boostTimer = Math.max(0, state.boostTimer - dt);
+  if (state.bannerTimer > 0) {
+    state.bannerTimer = Math.max(0, state.bannerTimer - dt);
+    if (state.bannerTimer === 0) state.bannerText = '';
+  }
   state.shake = Math.max(0, state.shake - dt * 2.8);
 
-  // Smooth control surface responses
-  const targetPitch = input.pitch;
-  const targetRoll = input.roll;
-  const targetYaw = input.yaw;
-  state.pitchInput = damp(state.pitchInput, targetPitch, 9.0, dt);
-  state.rollInput = damp(state.rollInput, targetRoll, 10.0, dt);
-  state.yawInput = damp(state.yawInput, targetYaw, 9.0, dt);
+  // Smooth control surface responses + roll acceleration for subtle adverse yaw
+  state.prevRollInput = state.rollInput;
+  state.pitchInput = damp(state.pitchInput, input.pitch, 9.5, dt);
+  state.rollInput = damp(state.rollInput, input.roll, 10.5, dt);
+  state.yawInput = damp(state.yawInput, input.yaw, 9.0, dt);
   state.braking = Boolean(input.brake);
+  const rollRateDelta = (state.rollInput - state.prevRollInput) / Math.max(dt, 0.001);
 
-  // Throttle adjustment & overdrive boost
+  // Throttle & overdrive boost
   if (input.throttleDelta !== 0) {
     state.throttle = clamp(state.throttle + input.throttleDelta * dt * 0.65, AIRCRAFT.idleThrottle, 1.0);
   }
@@ -88,47 +105,74 @@ export function stepFlight(state, input, sortie, rings, drops, dt, timeSec) {
     state.boosting = false;
   }
 
-  // Attitude integration: gentle auto-level when roll input released so aircraft feels rock-solid
-  const rollRate = state.rollInput * AIRCRAFT.rollRate;
-  state.roll = clamp(state.roll - rollRate * dt, -AIRCRAFT.maxRollRad, AIRCRAFT.maxRollRad);
-  if (Math.abs(state.rollInput) < 0.04 && !state.onRunway) {
-    state.roll = damp(state.roll, 0, 2.2, dt);
+  // Attitude integration
+  const grounded = state.onRunway || state.onWater;
+  const rollSpeedScale = clamp(state.speed / 48, 0.45, 1.15);
+  state.roll = clamp(state.roll - state.rollInput * AIRCRAFT.rollRate * rollSpeedScale * dt, -AIRCRAFT.maxRollRad, AIRCRAFT.maxRollRad);
+  if (Math.abs(state.rollInput) < 0.04 && !grounded) {
+    state.roll = damp(state.roll, 0, 2.1, dt);
   }
 
-  state.pitch = clamp(state.pitch + state.pitchInput * AIRCRAFT.pitchRate * dt, -AIRCRAFT.maxPitchRad, AIRCRAFT.maxPitchRad);
-  if (Math.abs(state.pitchInput) < 0.04 && !state.onRunway) {
-    state.pitch = damp(state.pitch, 0.01, 1.25, dt);
+  // Steep bank lift loss (cos(roll) drop): banking past ~30 deg gently lowers nose unless pilot pulls back
+  const bankAbs = Math.abs(state.roll);
+  const bankLiftDrop = !grounded && bankAbs > 0.52 ? (1 - Math.cos(state.roll)) * 0.34 : 0;
+
+  // Ground-effect aerodynamic cushion below 18m (~1.5x wingspan) makes flaring silky
+  const preGroundY = Math.max(WATER_LEVEL, getTerrainHeight(state.x, state.z));
+  const altAboveSurface = Math.max(0, state.y - preGroundY);
+  state.groundEffect = !grounded && altAboveSurface < AIRCRAFT.groundEffectAlt
+    ? 1 - altAboveSurface / AIRCRAFT.groundEffectAlt
+    : 0;
+  const gePitchCushion = state.groundEffect * 0.14 * clamp(-state.pitch, 0, 0.4);
+
+  state.pitch = clamp(
+    state.pitch + (state.pitchInput * AIRCRAFT.pitchRate - bankLiftDrop + gePitchCushion) * dt,
+    -AIRCRAFT.maxPitchRad,
+    AIRCRAFT.maxPitchRad
+  );
+  if (Math.abs(state.pitchInput) < 0.04 && !grounded) {
+    state.pitch = damp(state.pitch, 0.01, 1.15, dt);
   }
 
-  // Coordinated bank-to-turn yaw plus independent rudder yaw
-  const bankTurn = Math.sin(state.roll) * AIRCRAFT.turnRate * (58 / Math.max(36, state.speed));
-  state.yaw = wrapAngle(state.yaw + (bankTurn + state.yawInput * AIRCRAFT.rudderRate) * dt);
+  // Coordinated bank-to-turn yaw (tan(roll) calibrated by airspeed) + subtle adverse yaw + rudder
+  const tanRoll = Math.tan(clamp(state.roll, -0.95, 0.95));
+  const bankTurn = tanRoll * AIRCRAFT.turnRate * (52 / Math.max(34, state.speed));
+  const adverseYaw = -clamp(rollRateDelta * 0.015, -0.35, 0.35) * AIRCRAFT.adverseYaw;
+  const yawRate = grounded ? state.yawInput * 0.85 : bankTurn + adverseYaw + state.yawInput * AIRCRAFT.rudderRate;
+  state.yaw = wrapAngle(state.yaw + yawRate * dt);
 
-  // Energy-conserving airspeed dynamics (dive gains knots, climb trades knots for height)
+  // Energy-trading airspeed physics: dive accelerates, climb trades knots, quadratic drag + ground effect
   const targetMax = state.boosting || state.boostTimer > 0 ? AIRCRAFT.boostSpeed : AIRCRAFT.maxSpeed;
   const thrustAccel = state.fuel > 0
-    ? (state.throttle * (state.boosting ? 26 : 18))
+    ? state.throttle * (state.boosting ? 25.6 : 19.2) * (state.boosting ? 1.12 : 1.0)
     : 0;
-  const drag = 0.0046 * state.speed * state.speed + (state.braking && state.onRunway ? 18 : 0);
-  const gravitySlope = -Math.sin(state.pitch) * 16.5;
-  const boostPush = state.boostTimer > 0 ? 18 : 0;
-  state.speed = clamp(state.speed + (thrustAccel + gravitySlope + boostPush - drag) * dt, 10, targetMax);
+  const geDragFactor = 1 - state.groundEffect * 0.18;
+  const surfaceDrag = state.onWater ? 0.012 * state.speed * state.speed : 0;
+  const brakeDrag = state.braking && grounded ? 19.5 : 0;
+  const airDrag = 0.0045 * state.speed * state.speed * geDragFactor;
+  const energyGravity = -Math.sin(state.pitch) * 14.5;
+  const boostPush = state.boostTimer > 0 ? 18.5 : 0;
+  state.speed = clamp(
+    state.speed + (thrustAccel + energyGravity + boostPush - airDrag - surfaceDrag - brakeDrag) * dt,
+    grounded ? 0 : 12,
+    targetMax
+  );
 
-  // Arcade stall protection: gentle nose drop & buffet if airspeed gets too low airborne
-  state.stallWarning = !state.onRunway && state.speed < AIRCRAFT.stallSpeed;
+  // Arcade stall protection: buffet + gentle nose-drop warning when airborne below 47 kt
+  state.stallWarning = !grounded && state.speed < AIRCRAFT.stallSpeed;
   if (state.stallWarning) {
-    state.pitch = damp(state.pitch, -0.22, 1.8, dt);
-    state.shake = Math.max(state.shake, 0.28);
+    state.pitch = damp(state.pitch, -0.22, 1.85, dt);
+    state.shake = Math.max(state.shake, 0.26);
   }
 
-  // Wind drift + gentle turbulence gusts (stronger in Golden Squall)
+  // Wind drift + gusts
   const windRad = (sortie.windDirDeg * Math.PI) / 180;
   const gust = Math.sin(timeSec * 0.75) * sortie.gustStrength * 2.2;
   const windMs = sortie.windSpeedKt * 0.5144;
-  const windX = Math.sin(windRad) * (windMs + gust) * 0.45;
-  const windZ = Math.cos(windRad) * (windMs + gust) * 0.45;
+  const windFactor = grounded ? 0.1 : 0.45;
+  const windX = Math.sin(windRad) * (windMs + gust) * windFactor;
+  const windZ = Math.cos(windRad) * (windMs + gust) * windFactor;
 
-  // World position integration
   const prevX = state.x;
   const prevY = state.y;
   const prevZ = state.z;
@@ -137,26 +181,25 @@ export function stepFlight(state, input, sortie, rings, drops, dt, timeSec) {
   const fy = Math.sin(state.pitch);
   const fz = -Math.cos(state.yaw) * Math.cos(state.pitch);
 
-  state.vy = fy * state.speed;
+  // Ground-effect lift softens vertical descent rate just before flare touchdown
+  const geLift = state.groundEffect > 0 && fy < 0 ? 0.18 * state.groundEffect * Math.abs(fy * state.speed) : 0;
+  state.vy = fy * state.speed + geLift;
   state.x += (fx * state.speed + windX) * dt;
   state.y += state.vy * dt;
   state.z += (fz * state.speed + windZ) * dt;
 
-  // Keep player softly turned within archipelago airspace
+  // Smooth +-PI-safe turn-back guard at archipelago airspace edge
   const distFromCenter = Math.hypot(state.x, state.z);
   if (distFromCenter > 1350) {
-    const toCenter = Math.atan2(-state.x, -state.z);
-    state.yaw = damp(state.yaw, toCenter + Math.PI, 1.4, dt);
+    const toCenterYaw = Math.atan2(state.x, state.z); // facing (-sin, -cos) toward origin
+    state.yaw = dampAngle(state.yaw, toCenterYaw, 1.8, dt);
   }
-  state.y = Math.min(state.y, 420);
+  state.y = Math.min(state.y, 440);
 
   // ── Swept check against Golden Wind Rings ──
   for (const r of rings) {
     if (r.cleared) continue;
-    const dx = state.x - r.x;
-    const dy = state.y - r.y;
-    const dz = state.z - r.z;
-    const dNow = Math.hypot(dx, dy, dz);
+    const dNow = Math.hypot(state.x - r.x, state.y - r.y, state.z - r.z);
     const dMid = Math.hypot((prevX + state.x) * 0.5 - r.x, (prevY + state.y) * 0.5 - r.y, (prevZ + state.z) * 0.5 - r.z);
     if (Math.min(dNow, dMid) <= r.radius + 4.5) {
       r.cleared = true;
@@ -169,6 +212,21 @@ export function stepFlight(state, input, sortie, rings, drops, dt, timeSec) {
       state.fuel = Math.min(100, state.fuel + 6);
       state.shake = 0.25;
       events.push({ type: 'ring', x: r.x, y: r.y, z: r.z, combo: state.combo - 1, pts });
+    }
+  }
+
+  // ── Sea Arch "THREAD THE NEEDLE" fly-through bonus check ──
+  if (!state.archBonusEarned) {
+    const dxA = state.x - SEA_ARCH.x;
+    const dzA = state.z - SEA_ARCH.z;
+    const dArch = Math.hypot(dxA, dzA);
+    if (dArch < SEA_ARCH.spanRadius - SEA_ARCH.pillarRadius + 3 && state.y > 4 && state.y < SEA_ARCH.archHeight - 3) {
+      state.archBonusEarned = true;
+      state.score += 500;
+      state.boostTimer = 2.2;
+      state.bannerText = 'THREAD THE NEEDLE! +500';
+      state.bannerTimer = 3.2;
+      events.push({ type: 'archBonus', x: state.x, y: state.y, z: state.z });
     }
   }
 
@@ -219,18 +277,58 @@ export function stepFlight(state, input, sortie, rings, drops, dt, timeSec) {
 
   // ── Harbor Fuel Buoy low-pass refueling ──
   const distFuel = Math.hypot(state.x - FUEL_BUOY.x, state.z - FUEL_BUOY.z);
-  state.refueling = distFuel < FUEL_BUOY.radius && state.y < 32 && state.y > WATER_LEVEL + 2;
+  state.refueling = distFuel < FUEL_BUOY.radius && state.y < 32 && state.y > WATER_LEVEL + 1.5;
   if (state.refueling) {
     const prev = Math.floor(state.fuel / 15);
     state.fuel = Math.min(100, state.fuel + 34 * dt);
     if (Math.floor(state.fuel / 15) > prev) events.push({ type: 'refuel' });
   }
 
-  // ── Terrain, Water & Runway 27 Touchdown / Crash checks ──
+  // ── 3D Structure & Sea Arch Pillar Colliders (Lighthouse, Tower, Hangar, Radio, Arch Piers) ──
+  const planeRadius = 4.2;
+  for (const col of colliders) {
+    if (state.y + 1.8 < col.yMin || state.y - 2.2 > col.yMax) continue;
+    const dx = state.x - col.x;
+    const dz = state.z - col.z;
+    const dist = Math.hypot(dx, dz);
+    const minDist = col.radius + planeRadius;
+    if (dist < minDist) {
+      const nx = dist > 0.001 ? dx / dist : 1;
+      const nz = dist > 0.001 ? dz / dist : 0;
+      const headOn = -(fx * nx + fz * nz); // 1 = direct strike, 0 = grazing rub
+      const dmg = Math.round(clamp((headOn * 0.85 + 0.25) * (state.speed / 44) * 78, 18, 100));
+      state.hull = Math.max(0, state.hull - dmg);
+      state.x = col.x + nx * (minDist + 1.4);
+      state.z = col.z + nz * (minDist + 1.4);
+      if (state.hull <= 0) {
+        state.ended = true;
+        state.endBadge = 'CRASH';
+        state.endTitle = `Struck ${col.label}`;
+        state.endReason = `Airframe collided with ${col.label} at ${Math.round(state.speed * 1.94384)} kt.`;
+        state.telemetry = buildTelemetry(Math.abs(state.vy) * 196.85, 0, (state.pitch * 180) / Math.PI, state, 'CRASH', 'C');
+        state.shake = 1.0;
+        events.push({ type: 'crash', x: state.x, y: state.y, z: state.z });
+        return events;
+      }
+      // Physical glancing bounce deflecting heading smoothly along outward normal
+      const reflectX = fx + 1.65 * Math.max(0.2, headOn) * nx;
+      const reflectZ = fz + 1.65 * Math.max(0.2, headOn) * nz;
+      state.yaw = Math.atan2(-reflectX, -reflectZ);
+      state.speed = Math.max(24, state.speed * 0.72);
+      state.roll = clamp(state.roll + (nx > 0 ? -0.35 : 0.35), -0.9, 0.9);
+      state.hitstop = 0.06;
+      state.shake = 0.72;
+      state.bannerText = `GLANCING HIT · ${col.label.toUpperCase()} (-${dmg}% HULL)`;
+      state.bannerTimer = 2.0;
+      events.push({ type: 'spark', x: state.x, y: state.y, z: state.z });
+    }
+  }
+
+  // ── Terrain, Water Seaplane Splashdown & Runway 35 Touchdown / Crash Checks ──
   const groundY = getTerrainHeight(state.x, state.z);
   const surfY = Math.max(WATER_LEVEL, groundY);
   const agl = state.y - surfY;
-  state.lowAltWarning = !state.onRunway && agl < 18 && state.vy < -2.5;
+  state.lowAltWarning = !grounded && agl < 16 && state.vy < -2.8;
 
   const rwLoc = worldToRunwayLocal(state.x, state.z);
   const overRunway = Math.abs(rwLoc.u) <= RUNWAY.width * 0.5 + 4 && Math.abs(rwLoc.v) <= RUNWAY.length * 0.5 + 6;
@@ -246,92 +344,126 @@ export function stepFlight(state, input, sortie, rings, drops, dt, timeSec) {
       : state.ringsCleared >= rings.length;
 
     if (!state.onRunway && (sinkFpm > 1250 || bankDeg > 28)) {
-      // Hard crash landing
-      state.hull = Math.max(0, state.hull - 100);
+      state.hull = 0;
       state.ended = true;
       state.endBadge = 'CRASH';
       state.endTitle = 'Hard Impact on RWY 35';
       state.endReason = bankDeg > 28
         ? `Excessive wing bank (${bankDeg.toFixed(0)}°) clipped the pontoon.`
         : `High sink rate (${Math.round(sinkFpm)} fpm) collapsed the struts.`;
-      state.telemetry = buildTelemetry(sinkFpm, centerlineErr, pitchDeg, state, 'CRASH');
+      state.telemetry = buildTelemetry(sinkFpm, centerlineErr, pitchDeg, state, 'CRASH', 'C');
       state.shake = 1.0;
       events.push({ type: 'crash', x: state.x, y: RUNWAY.elevation + 1, z: state.z });
       return events;
     }
 
-    // Clamp smoothly onto runway surface
     state.y = RUNWAY.elevation + 2.2;
     state.pitch = damp(state.pitch, 0.04, 8, dt);
     state.roll = damp(state.roll, 0, 10, dt);
+    state.onWater = false;
 
     if (!state.onRunway) {
       state.onRunway = true;
       const rating = sinkFpm < 360 && centerlineErr < 5 ? 'PERFECT' : sinkFpm < 680 ? 'SMOOTH' : 'FIRM';
+      const grade = rating === 'PERFECT' && state.hull >= 80 ? 'S' : rating !== 'FIRM' ? 'A' : 'B';
       const dmg = rating === 'FIRM' ? 14 : 0;
       state.hull = Math.max(0, state.hull - dmg);
       if (rating === 'PERFECT') state.score += 750;
       else if (rating === 'SMOOTH') state.score += 450;
       else state.score += 220;
 
-      // Full sortie completion if objectives met, otherwise refuel/repair turnaround!
       if (missionDone) {
         const fuelBonus = Math.round(state.fuel * 8);
         const hullBonus = Math.round(state.hull * 6);
         state.score += fuelBonus + hullBonus;
         state.ended = true;
-        state.endBadge = rating === 'PERFECT' ? 'PERFECT TOUCHDOWN' : `${rating} LANDING`;
+        state.endBadge = `RANK ${grade} · ${rating} TOUCHDOWN`;
         state.endTitle = 'Mail Delivered!';
         state.endReason = `Beacon Bluff ${RUNWAY.label} secured with ${state.ringsCleared}/${rings.length} rings${sortie.mode === 'drop' ? ` and ${state.dropsHit}/${drops.length} drops` : ''}.`;
-        state.telemetry = buildTelemetry(sinkFpm, centerlineErr, pitchDeg, state, rating, fuelBonus, hullBonus);
+        state.telemetry = buildTelemetry(sinkFpm, centerlineErr, pitchDeg, state, rating, grade, fuelBonus, hullBonus);
         events.push({ type: 'success', x: state.x, y: state.y, z: state.z });
       } else {
         state.fuel = 100;
         state.hull = Math.min(100, state.hull + 35);
+        state.bannerText = 'RWY 35 REFUEL & REPAIR · FULL THROTTLE TO TAKE OFF';
+        state.bannerTimer = 2.6;
         events.push({ type: 'refuel' });
       }
-    } else if (state.speed > 44 && state.pitch > 0.14) {
-      // Smooth takeoff back into the air
+    } else if (state.speed > 40 && state.pitch > 0.12) {
       state.onRunway = false;
     }
   } else {
     state.onRunway = false;
-    if (floatBottom <= WATER_LEVEL + 0.05 && groundY < WATER_LEVEL) {
+
+    // ── Seaplane Water Landing & Sea Takeoff on Turquoise Lagoon ──
+    if (floatBottom <= WATER_LEVEL + 0.15 && groundY < WATER_LEVEL) {
       const sinkFpm = Math.abs(state.vy) * 196.85;
       const bankDeg = Math.abs((state.roll * 180) / Math.PI);
-      if (sinkFpm < 480 && bankDeg < 18 && state.speed < 66) {
-        // Gentle pontoon skim / bounce off turquoise lagoon!
-        state.y = WATER_LEVEL + 2.6;
-        state.pitch = Math.max(0.08, state.pitch);
-        state.hull = Math.max(0, state.hull - 8);
-        state.shake = 0.35;
-        events.push({ type: 'splash', x: state.x, y: WATER_LEVEL + 0.5, z: state.z });
+      const speedKt = state.speed * 1.94384;
+
+      if (state.onWater || (sinkFpm < 520 && bankDeg < 20 && speedKt < 68)) {
+        if (!state.onWater) {
+          state.onWater = true;
+          state.shake = 0.24;
+          state.bannerText = 'WATER SPLASHDOWN · FULL THROTTLE + S TO TAKE OFF';
+          state.bannerTimer = 2.5;
+          events.push({ type: 'splash', x: state.x, y: WATER_LEVEL + 0.5, z: state.z });
+        }
+        state.y = WATER_LEVEL + 2.25;
+        state.roll = damp(state.roll, 0, 7.5, dt);
+        state.pitch = damp(state.pitch, clamp(state.pitch, 0.02, 0.24), 5.0, dt);
+
+        // Smooth seaplane takeoff back off the waves once speed & nose-up reach lift-off
+        if (state.speed > 34 && (state.pitchInput > 0.25 || state.pitch > 0.14)) {
+          state.onWater = false;
+          state.y = WATER_LEVEL + 2.85;
+          state.pitch = Math.max(0.14, state.pitch);
+        }
       } else {
-        state.hull = Math.max(0, state.hull - 100);
+        state.hull = 0;
         state.ended = true;
-        state.endBadge = 'WATER DITCH';
-        state.endTitle = 'Seaplane Ditched';
-        state.endReason = `Struck the lagoon at ${Math.round(sinkFpm)} fpm and ${Math.round(state.speed * 1.94384)} kt.`;
-        state.telemetry = buildTelemetry(sinkFpm, 0, (state.pitch * 180) / Math.PI, state, 'DITCH');
+        state.endBadge = 'RANK C · WATER CRASH';
+        state.endTitle = 'Hard Water Impact';
+        state.endReason = `Struck the lagoon at ${Math.round(sinkFpm)} fpm, ${bankDeg.toFixed(0)}° bank, and ${Math.round(speedKt)} kt.`;
+        state.telemetry = buildTelemetry(sinkFpm, 0, (state.pitch * 180) / Math.PI, state, 'DITCH', 'C');
         state.shake = 1.0;
         events.push({ type: 'crash', x: state.x, y: WATER_LEVEL + 1, z: state.z, water: true });
       }
-    } else if (floatBottom <= groundY + 0.6 && groundY >= WATER_LEVEL) {
-      const dmg = state.speed > 42 ? 100 : 35;
-      state.hull = Math.max(0, state.hull - dmg);
-      if (state.hull <= 0) {
-        state.ended = true;
-        state.endBadge = 'CRASH';
-        state.endTitle = 'Terrain Impact';
-        state.endReason = `Airframe struck island cliffs at ${Math.round(state.speed * 1.94384)} kt.`;
-        state.telemetry = buildTelemetry(Math.abs(state.vy) * 196.85, 0, (state.pitch * 180) / Math.PI, state, 'CRASH');
-        state.shake = 1.0;
-        events.push({ type: 'crash', x: state.x, y: groundY + 1, z: state.z });
-      } else {
-        state.y = groundY + 4.8;
-        state.pitch = 0.22;
-        state.shake = 0.65;
-        events.push({ type: 'damage', x: state.x, y: state.y, z: state.z });
+    } else {
+      state.onWater = false;
+
+      // ── Island Terrain Physical Glancing Bounce vs Crash ──
+      if (floatBottom <= groundY + 0.5 && groundY >= WATER_LEVEL) {
+        const n = getTerrainNormal(state.x, state.z);
+        const dotIn = -(fx * n.nx + fy * n.ny + fz * n.nz);
+        const impactSeverity = clamp(dotIn * (state.speed / 44), 0.2, 1.5);
+        const dmg = impactSeverity > 0.78 ? 100 : Math.round(clamp(impactSeverity * 52, 16, 65));
+        state.hull = Math.max(0, state.hull - dmg);
+
+        if (state.hull <= 0) {
+          state.ended = true;
+          state.endBadge = 'RANK C · CRASH';
+          state.endTitle = 'Terrain Impact';
+          state.endReason = `Airframe struck island cliffs at ${Math.round(state.speed * 1.94384)} kt.`;
+          state.telemetry = buildTelemetry(Math.abs(state.vy) * 196.85, 0, (state.pitch * 180) / Math.PI, state, 'CRASH', 'C');
+          state.shake = 1.0;
+          events.push({ type: 'crash', x: state.x, y: groundY + 1, z: state.z });
+        } else {
+          // Physical surface-normal glancing bounce (no vertical teleport!)
+          const rvx = fx + 1.5 * Math.max(0.25, dotIn) * n.nx;
+          const rvy = Math.max(0.22, fy + 1.5 * Math.max(0.25, dotIn) * n.ny);
+          const rvz = fz + 1.5 * Math.max(0.25, dotIn) * n.nz;
+          const rLen = Math.hypot(rvx, rvy, rvz) || 1;
+          state.yaw = Math.atan2(-rvx / rLen, -rvz / rLen);
+          state.pitch = clamp(Math.asin(clamp(rvy / rLen, -0.4, 0.55)), 0.14, 0.45);
+          state.y = groundY + 2.65;
+          state.speed = Math.max(25, state.speed * 0.74);
+          state.hitstop = 0.06;
+          state.shake = 0.75;
+          state.bannerText = `TERRAIN GRAZE (-${dmg}% HULL)`;
+          state.bannerTimer = 1.9;
+          events.push({ type: 'spark', x: state.x, y: groundY + 1.2, z: state.z });
+        }
       }
     }
   }
@@ -339,9 +471,10 @@ export function stepFlight(state, input, sortie, rings, drops, dt, timeSec) {
   return events;
 }
 
-function buildTelemetry(sinkFpm, centerlineErr, pitchDeg, state, rating, fuelBonus = 0, hullBonus = 0) {
+function buildTelemetry(sinkFpm, centerlineErr, pitchDeg, state, rating, grade, fuelBonus = 0, hullBonus = 0) {
   return {
     rating,
+    grade,
     sinkFpm: Math.round(sinkFpm),
     centerlineM: centerlineErr.toFixed(1),
     pitchDeg: pitchDeg.toFixed(1),

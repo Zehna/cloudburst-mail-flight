@@ -1,6 +1,7 @@
 /**
- * Cloudburst Mail — Main entrypoint, Three.js WebGL2 renderer setup, camera rig,
- * keyboard + optional drag yoke input, fixed-timestep loop, and deterministic ?shot= presets.
+ * Cloudburst Mail (v4) — Main entrypoint, Three.js WebGL2 renderer setup,
+ * critically-damped 0.32s spring camera transitions, unified RWY 35 THR metrics,
+ * cloud-pass mist / boost speed-lines / distant squall lightning, and deterministic ?shot= presets.
  */
 import * as THREE from '../vendor/three.module.min.js';
 import { RUNWAY, SORTIES, WEATHER_PRESETS } from './config.js';
@@ -20,7 +21,6 @@ const canvas = document.getElementById('game');
 const hudRoot = document.getElementById('hud');
 const statusEl = document.getElementById('status');
 
-// Renderer configured for crisp sunlit WebGL2 + reliable SwiftShader headless screenshots
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -31,9 +31,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.25, 4200);
+const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.22, 4200);
 
-// Lighting rig (re-tuned per sortie weather preset)
 const hemiLight = new THREE.HemisphereLight('#98d2ff', '#4e6f56', 1.15);
 scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight('#fff2cf', 3.1);
@@ -65,9 +64,14 @@ let timeSec = 0;
 let forcedShot = false;
 let shotCamOverride = null;
 
-// Smooth camera rig trackers
+// Smooth camera rig & 0.32s Chase <-> Cockpit spring transition trackers
 const camPosSmooth = new THREE.Vector3(50, 96, 380);
 const camLookSmooth = new THREE.Vector3(42, 86, 340);
+const camUpSmooth = new THREE.Vector3(0, 1, 0);
+const camBlend = { active: false, t: 1, dur: 0.32, startPos: new THREE.Vector3(), startLook: new THREE.Vector3(), startUp: new THREE.Vector3(0, 1, 0), startFov: 56 };
+
+// Screen-space atmospheric FX state
+const fxState = { boostAlpha: 0, cloudMist: 0, lightningAlpha: 0 };
 
 // Input state (keyboard + optional mouse-drag virtual yoke)
 const keys = new Set();
@@ -99,6 +103,7 @@ function loadSortie(idx, goPlay = false) {
   forcedShot = false;
   shotCamOverride = null;
   cameraMode = 'chase';
+  camBlend.active = false;
   screen = goPlay ? 'play' : 'start';
   aircraft.update(state, 0.2, cameraMode, true);
   vfx.seedTrails(aircraft);
@@ -108,6 +113,13 @@ function loadSortie(idx, goPlay = false) {
 
 function cycleCamera() {
   const order = ['chase', 'cockpit', 'wing'];
+  // Capture current camera pose for smooth 0.32s spring transition!
+  camBlend.startPos.copy(camera.position);
+  camBlend.startLook.copy(camLookSmooth);
+  camBlend.startUp.copy(camera.up);
+  camBlend.startFov = camera.fov;
+  camBlend.t = 0;
+  camBlend.active = true;
   cameraMode = order[(order.indexOf(cameraMode) + 1) % order.length];
   audio.playClick();
   announce(`Camera switched to ${cameraMode}`);
@@ -150,7 +162,6 @@ const hud = new FlightHUD(hudRoot, {
   },
 });
 
-// Keyboard events
 window.addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   audio.unlock();
@@ -172,7 +183,6 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 
-// Optional drag virtual yoke (never traps cursor!)
 canvas.addEventListener('pointerdown', (e) => {
   audio.unlock();
   pointerDrag.active = true;
@@ -197,8 +207,8 @@ function readInputs() {
   let roll = 0;
   let yaw = 0;
   let throttleDelta = 0;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) pitch -= 1;   // nose down / dive
-  if (keys.has('KeyS') || keys.has('ArrowDown')) pitch += 1; // nose up / climb
+  if (keys.has('KeyW') || keys.has('ArrowUp')) pitch -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) pitch += 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) roll -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) roll += 1;
   if (keys.has('KeyQ')) yaw += 1;
@@ -214,7 +224,17 @@ function readInputs() {
   inputState.brake = keys.has('KeyB');
 }
 
-function getActiveTarget() {
+/** Single-source threshold coordinates & distance shared by 3D waypoint & lower-right PAPI card. */
+function getRunwayThresholdMetrics() {
+  const thresh = runwayLocalToWorld(0, RUNWAY.length * 0.35);
+  const horiz = Math.max(12, Math.hypot(thresh.x - state.x, thresh.z - state.z));
+  const dist3d = Math.hypot(thresh.x - state.x, RUNWAY.elevation - state.y, thresh.z - state.z);
+  const dy = Math.max(0.5, state.y - RUNWAY.elevation);
+  const glideslopeDeg = clamp((Math.atan2(dy, horiz) * 180) / Math.PI, 0.5, 14);
+  return { thresh, distM: dist3d, glideslopeDeg };
+}
+
+function getActiveTarget(rwMetrics) {
   if (currentSortie.mode === 'drop') {
     const nextDrop = world.drops.find((d) => !d.hit);
     if (nextDrop) {
@@ -239,29 +259,20 @@ function getActiveTarget() {
       dist: Math.hypot(nextRing.x - state.x, nextRing.y - state.y, nextRing.z - state.z),
     };
   }
-  const rwThresh = runwayLocalToWorld(0, RUNWAY.length * 0.35);
   return {
     kind: 'runway',
-    label: RUNWAY.label,
-    x: rwThresh.x,
-    y: RUNWAY.elevation + 6,
-    z: rwThresh.z,
-    dist: Math.hypot(rwThresh.x - state.x, RUNWAY.elevation - state.y, rwThresh.z - state.z),
+    label: `${RUNWAY.label} THR`,
+    x: rwMetrics.thresh.x,
+    y: RUNWAY.elevation + 5,
+    z: rwMetrics.thresh.z,
+    dist: rwMetrics.distM,
   };
-}
-
-function computeGlideslopeDeg() {
-  const rwThresh = runwayLocalToWorld(0, RUNWAY.length * 0.35);
-  const horiz = Math.max(12, Math.hypot(rwThresh.x - state.x, rwThresh.z - state.z));
-  const dy = Math.max(0.5, state.y - RUNWAY.elevation);
-  return clamp((Math.atan2(dy, horiz) * 180) / Math.PI, 0.5, 14);
 }
 
 function projectWaypoint(target) {
   if (!target) return null;
   const v = new THREE.Vector3(target.x, target.y, target.z);
   v.project(camera);
-  // Keep off-screen indicators pinned gracefully near screen edge
   let nx = v.x;
   let ny = v.y;
   if (v.z > 1) {
@@ -279,32 +290,44 @@ function updateSunShadowAnchor() {
   sunLight.position.copy(sunLight.target.position).addScaledVector(dir, 320);
 }
 
+function getCameraGoalPose(mode) {
+  aircraft.group.updateMatrixWorld(true);
+  if (mode === 'cockpit') {
+    const pos = new THREE.Vector3(0, 1.56, 0.72).applyMatrix4(aircraft.group.matrixWorld);
+    const look = new THREE.Vector3(0, 1.06, -18).applyMatrix4(aircraft.group.matrixWorld);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
+    return { pos, look, up, fov: state.boosting || state.boostTimer > 0 ? 72 : 66 };
+  }
+  const isWing = mode === 'wing';
+  const localOff = isWing ? new THREE.Vector3(9.2, 2.4, 5.2) : new THREE.Vector3(2.4, 3.9, 14.4);
+  const pos = localOff.applyMatrix4(aircraft.group.matrixWorld);
+  pos.y = Math.max(pos.y, 5.2);
+  const look = new THREE.Vector3(0, 0.8, -26).applyMatrix4(aircraft.group.matrixWorld);
+  const up = new THREE.Vector3(0, 1, 0);
+  return { pos, look, up, fov: state.boosting || state.boostTimer > 0 ? 64 : 56 };
+}
+
 function syncCameraImmediate() {
   aircraft.group.updateMatrixWorld(true);
   if (shotCamOverride) {
     camera.fov = shotCamOverride.fov;
     camera.updateProjectionMatrix();
+    camera.up.copy(shotCamOverride.rollUp || new THREE.Vector3(0, 1, 0));
     camera.position.copy(shotCamOverride.pos);
     camera.lookAt(shotCamOverride.look);
+    camPosSmooth.copy(shotCamOverride.pos);
+    camLookSmooth.copy(shotCamOverride.look);
     return;
   }
-  if (cameraMode === 'cockpit') {
-    camera.fov = 64;
-    camera.updateProjectionMatrix();
-    const eye = new THREE.Vector3(0, 1.44, 0.72).applyMatrix4(aircraft.group.matrixWorld);
-    const look = new THREE.Vector3(0, 1.00, -18).applyMatrix4(aircraft.group.matrixWorld);
-    camera.up.set(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
-    camera.position.copy(eye);
-    camera.lookAt(look);
-    return;
-  }
-  const offset = new THREE.Vector3(2.8, 3.8, 14.5).applyMatrix4(aircraft.group.matrixWorld);
-  const look = new THREE.Vector3(0, 0.6, -24).applyMatrix4(aircraft.group.matrixWorld);
-  camera.up.set(0, 1, 0);
-  camera.position.copy(offset);
-  camera.lookAt(look);
-  camPosSmooth.copy(offset);
-  camLookSmooth.copy(look);
+  const goal = getCameraGoalPose(cameraMode);
+  camera.fov = goal.fov;
+  camera.updateProjectionMatrix();
+  camera.up.copy(goal.up);
+  camera.position.copy(goal.pos);
+  camera.lookAt(goal.look);
+  camPosSmooth.copy(goal.pos);
+  camLookSmooth.copy(goal.look);
+  camUpSmooth.copy(goal.up);
 }
 
 function updateCamera(dt) {
@@ -313,17 +336,13 @@ function updateCamera(dt) {
   if (shotCamOverride) {
     camera.fov = shotCamOverride.fov;
     camera.updateProjectionMatrix();
-    camera.up.set(0, 1, 0);
-    if (shotCamOverride.rollUp) {
-      camera.up.copy(shotCamOverride.rollUp);
-    }
+    camera.up.copy(shotCamOverride.rollUp || new THREE.Vector3(0, 1, 0));
     camera.position.copy(shotCamOverride.pos);
     camera.lookAt(shotCamOverride.look);
     return;
   }
 
   if (screen === 'start') {
-    // Graceful title-screen golden orbit showcasing Kestrel M-4 + Beacon Bluff Lighthouse
     const a = 0.55 + timeSec * 0.14;
     state.x = RUNWAY.x - 105 + Math.cos(a) * 155;
     state.z = RUNWAY.z + 95 + Math.sin(a) * 135;
@@ -343,45 +362,77 @@ function updateCamera(dt) {
     return;
   }
 
-  if (cameraMode === 'cockpit') {
-    const targetFov = state.boosting || state.boostTimer > 0 ? 70 : 64;
-    camera.fov = damp(camera.fov, targetFov, 5, dt);
+  const goal = getCameraGoalPose(cameraMode);
+
+  // Smooth 0.32s spring transition when toggling Chase <-> Cockpit <-> Wingtip
+  if (camBlend.active) {
+    camBlend.t = Math.min(1, camBlend.t + dt / camBlend.dur);
+    const ease = 1 - Math.pow(1 - camBlend.t, 3);
+    camPosSmooth.lerpVectors(camBlend.startPos, goal.pos, ease);
+    camLookSmooth.lerpVectors(camBlend.startLook, goal.look, ease);
+    camUpSmooth.lerpVectors(camBlend.startUp, goal.up, ease).normalize();
+    camera.fov = camBlend.startFov + (goal.fov - camBlend.startFov) * ease;
     camera.updateProjectionMatrix();
-    const eyeLocal = new THREE.Vector3(0, 1.44, 0.72);
-    if (state.shake > 0.01) {
-      eyeLocal.x += (Math.random() - 0.5) * state.shake * 0.05;
-      eyeLocal.y += (Math.random() - 0.5) * state.shake * 0.05;
-    }
-    const eye = eyeLocal.applyMatrix4(aircraft.group.matrixWorld);
-    const look = new THREE.Vector3(0, 1.00, -18).applyMatrix4(aircraft.group.matrixWorld);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
-    camera.up.copy(up);
-    camera.position.copy(eye);
-    camera.lookAt(look);
+    camera.up.copy(camUpSmooth);
+    camera.position.copy(camPosSmooth);
+    camera.lookAt(camLookSmooth);
+    if (camBlend.t >= 1) camBlend.active = false;
     return;
   }
 
-  // Dynamic Chase or Wingtip camera with velocity-lag damping and FOV surge on boost
-  const isWing = cameraMode === 'wing';
-  const targetFov = state.boosting || state.boostTimer > 0 ? 64 : 56;
-  camera.fov = damp(camera.fov, targetFov, 4.5, dt);
+  if (cameraMode === 'cockpit') {
+    camera.fov = damp(camera.fov, goal.fov, 5, dt);
+    camera.updateProjectionMatrix();
+    if (state.shake > 0.01) {
+      goal.pos.x += (Math.random() - 0.5) * state.shake * 0.06;
+      goal.pos.y += (Math.random() - 0.5) * state.shake * 0.06;
+    }
+    camPosSmooth.copy(goal.pos);
+    camLookSmooth.copy(goal.look);
+    camUpSmooth.copy(goal.up);
+    camera.up.copy(camUpSmooth);
+    camera.position.copy(camPosSmooth);
+    camera.lookAt(camLookSmooth);
+    return;
+  }
+
+  camera.fov = damp(camera.fov, goal.fov, 4.5, dt);
   camera.updateProjectionMatrix();
-
-  const localOff = isWing ? new THREE.Vector3(9.2, 2.2, 5.2) : new THREE.Vector3(2.4, 3.8, 14.2);
-  const desiredPos = localOff.applyMatrix4(aircraft.group.matrixWorld);
-  desiredPos.y = Math.max(desiredPos.y, 6.5); // never clip under waves
-
-  const desiredLook = new THREE.Vector3(0, 0.8, -26).applyMatrix4(aircraft.group.matrixWorld);
-  camPosSmooth.lerp(desiredPos, 1 - Math.exp(-6.5 * dt));
-  camLookSmooth.lerp(desiredLook, 1 - Math.exp(-10.0 * dt));
-
+  camPosSmooth.lerp(goal.pos, 1 - Math.exp(-6.5 * dt));
+  camLookSmooth.lerp(goal.look, 1 - Math.exp(-10.0 * dt));
+  camUpSmooth.lerp(goal.up, 1 - Math.exp(-8.0 * dt)).normalize();
   if (state.shake > 0.01) {
     camPosSmooth.x += (Math.random() - 0.5) * state.shake * 0.4;
     camPosSmooth.y += (Math.random() - 0.5) * state.shake * 0.4;
   }
-  camera.up.set(0, 1, 0);
+  camera.up.copy(camUpSmooth);
   camera.position.copy(camPosSmooth);
   camera.lookAt(camLookSmooth);
+}
+
+/** Update screen-space VFX overlays (boost radial lines, cloud-pass mist, squall lightning). */
+function updateScreenFX(dt) {
+  const boostTarget = state.boosting || state.boostTimer > 0 ? 0.65 : 0;
+  fxState.boostAlpha = damp(fxState.boostAlpha, boostTarget, 6.5, dt);
+
+  let inCloud = 0;
+  if (world && world.cloudCenters) {
+    for (const c of world.cloudCenters) {
+      const d = Math.hypot(state.x - c.x, state.y - c.y, state.z - c.z);
+      if (d < c.r) {
+        inCloud = Math.max(inCloud, clamp(1 - d / c.r, 0, 1));
+      }
+    }
+  }
+  fxState.cloudMist = damp(fxState.cloudMist, inCloud * 0.85, 5.0, dt);
+
+  // Subtle distant storm-break lightning pulse in Sortie 03 Golden Squall
+  if (currentPreset.rain && !forcedShot) {
+    const wave = Math.sin(timeSec * 0.9) * Math.sin(timeSec * 3.7);
+    fxState.lightningAlpha = wave > 0.93 ? (wave - 0.93) * 8.5 : damp(fxState.lightningAlpha, 0, 10, dt);
+  } else {
+    fxState.lightningAlpha = 0;
+  }
 }
 
 /** Configure exact deterministic screenshot presets triggered by ?shot=... query. */
@@ -391,7 +442,6 @@ function applyShotPreset(shot) {
     loadSortie(0, false);
     forcedShot = true;
     timeSec = 1.4;
-    // Poster hero orbit: Lighthouse & full runway RWY 35 cleanly LEFT, larger banking Kestrel biplane RIGHT-CENTER
     state.x = 202;
     state.y = 76;
     state.z = -106;
@@ -415,7 +465,6 @@ function applyShotPreset(shot) {
     loadSortie(0, true);
     forcedShot = true;
     timeSec = 2.8;
-    // Mark first 10 rings cleared so cover shot shows Ring 11 -> Ring 12 -> Beacon Bluff Lighthouse & RWY 35 straight ahead!
     world.rings.forEach((r, i) => { if (i < 10) r.cleared = true; });
     state.ringsCleared = 10;
     state.score = 4850;
@@ -427,7 +476,7 @@ function applyShotPreset(shot) {
     state.speed = 68; // ~132 kt
     state.throttle = 0.86;
     state.boostTimer = 1.2;
-    // Framed behind Ring 11 looking cleanly through Ring 11 -> Ring 12 -> Beacon Bluff Lighthouse & RWY 35!
+    fxState.boostAlpha = 0.35;
     const pos = runwayLocalToWorld(18, 455);
     state.x = pos.x;
     state.y = 76;
@@ -440,7 +489,7 @@ function applyShotPreset(shot) {
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
       fov: 54,
-      pos: new THREE.Vector3(3.6, 3.8, 13.8).applyMatrix4(aircraft.group.matrixWorld),
+      pos: new THREE.Vector3(3.6, 3.9, 14.0).applyMatrix4(aircraft.group.matrixWorld),
       look: new THREE.Vector3(-2, -1.2, -55).applyMatrix4(aircraft.group.matrixWorld),
     };
     return;
@@ -460,7 +509,7 @@ function applyShotPreset(shot) {
     state.elapsed = 78.4;
     state.speed = 66; // ~128 kt
     state.throttle = 0.80;
-    // Placed right behind final Ring 12 lining straight onto Beacon Bluff Runway 35 + Lighthouse!
+    // Panoramic open cockpit framing slim wooden struts, curved glass, 6 backlit dials, radar, Ring 12 & Lighthouse!
     const pos = runwayLocalToWorld(-2, 265);
     state.x = pos.x;
     state.y = 56;
@@ -471,21 +520,20 @@ function applyShotPreset(shot) {
     aircraft.update(state, timeSec, 'cockpit', true);
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
-      fov: 64,
-      pos: new THREE.Vector3(0, 1.44, 0.72).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(0, 1.00, -18).applyMatrix4(aircraft.group.matrixWorld),
+      fov: 66,
+      pos: new THREE.Vector3(0, 1.56, 0.72).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(0, 1.06, -18).applyMatrix4(aircraft.group.matrixWorld),
       rollUp: new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion),
     };
     return;
   }
 
   if (shot === 'approach') {
-    loadSortie(2, true); // Dramatic golden-hour sunset squall final approach!
+    loadSortie(2, true);
     forcedShot = true;
     timeSec = 6.0;
-    // All 12 rings cleared -> Final Approach straight into RWY 35 past Ring 12!
     world.rings.forEach((r) => { r.cleared = true; });
-    world.rings[11].group.visible = false; // clean unobstructed view past final gate
+    world.rings[11].group.visible = false;
     state.ringsCleared = 12;
     state.score = 7240;
     state.combo = 5;
@@ -494,7 +542,7 @@ function applyShotPreset(shot) {
     state.elapsed = 96.5;
     state.speed = 46; // ~89 kt approach speed
     state.throttle = 0.52;
-    // Positioned at ideal 3.2 deg glideslope right on RWY 35 threshold (2 white / 2 red PAPI!)
+    // Exact 3.5 deg glideslope (2 white / 2 red PAPI) with unified RWY 35 THR distance!
     const pos = runwayLocalToWorld(-2, 162);
     state.x = pos.x;
     state.y = 33.4;
@@ -520,11 +568,12 @@ function applyShotPreset(shot) {
     state.ringsCleared = 12;
     state.score = 7950;
     state.ended = true;
-    state.endBadge = 'PERFECT TOUCHDOWN';
+    state.endBadge = 'RANK S · PERFECT TOUCHDOWN';
     state.endTitle = 'Mail Delivered!';
     state.endReason = 'Beacon Bluff RWY 35 secured with 12/12 rings.';
     state.telemetry = {
       rating: 'PERFECT',
+      grade: 'S',
       sinkFpm: 215,
       centerlineM: '1.8',
       pitchDeg: '3.2',
@@ -539,11 +588,9 @@ function applyShotPreset(shot) {
   }
 }
 
-// Initial world load
 if (shotParam) applyShotPreset(shotParam);
 else loadSortie(0, false);
 
-// Fixed-timestep simulation loop
 let lastNow = performance.now();
 let accum = 0;
 const FIXED_DT = 1 / 60;
@@ -559,10 +606,13 @@ function tick(now) {
       readInputs();
       accum += rawDt;
       while (accum >= FIXED_DT) {
-        const events = stepFlight(state, inputState, currentSortie, world.rings, world.drops, FIXED_DT, timeSec);
+        const events = stepFlight(state, inputState, currentSortie, world.rings, world.drops, world.colliders, FIXED_DT, timeSec);
         for (const ev of events) {
           if (ev.type === 'ring') {
             audio.playRing(ev.combo);
+            vfx.burstRing(ev.x, ev.y, ev.z);
+          } else if (ev.type === 'archBonus') {
+            audio.playArchFanfare();
             vfx.burstRing(ev.x, ev.y, ev.z);
           } else if (ev.type === 'drop') {
             audio.playDrop();
@@ -571,6 +621,11 @@ function tick(now) {
             vfx.burstRing(ev.x, ev.y, ev.z);
           } else if (ev.type === 'refuel') {
             audio.playRefuel();
+          } else if (ev.type === 'splash') {
+            audio.playSplash();
+          } else if (ev.type === 'spark') {
+            audio.playSpark();
+            vfx.burstSparks(ev.x, ev.y, ev.z);
           } else if (ev.type === 'damage') {
             audio.playDamage();
           } else if (ev.type === 'success') {
@@ -585,23 +640,37 @@ function tick(now) {
         accum -= FIXED_DT;
       }
     }
+    updateScreenFX(rawDt);
   }
 
   aircraft.update(state, timeSec, cameraMode, forcedShot);
   updateCamera(rawDt);
   updateSunShadowAnchor();
 
-  const activeTarget = getActiveTarget();
+  const rwMetrics = getRunwayThresholdMetrics();
+  const activeTarget = getActiveTarget(rwMetrics);
   const activeRingIdx = world.rings.find((r) => !r.cleared)?.index ?? -1;
-  const rwyDistM = Math.hypot(RUNWAY.x - state.x, RUNWAY.z - state.z);
-  const glideslopeDeg = computeGlideslopeDeg();
 
-  world.update(timeSec, currentSortie, activeRingIdx, glideslopeDeg);
+  world.update(timeSec, currentSortie, activeRingIdx, rwMetrics.glideslopeDeg);
   vfx.update(aircraft, state, currentSortie, camera, forcedShot ? 0.016 : rawDt, timeSec, currentPreset.rain);
   audio.updateContinuous(state, screen === 'play');
 
   const wpScreen = screen === 'play' ? projectWaypoint(activeTarget) : null;
-  hud.update(screen, state, currentSortie, cameraMode, audio.muted, activeTarget, wpScreen, rwyDistM, glideslopeDeg);
+  hud.update(
+    screen,
+    state,
+    currentSortie,
+    world.rings,
+    world.drops,
+    cameraMode,
+    audio.muted,
+    activeTarget,
+    wpScreen,
+    rwMetrics.distM,
+    rwMetrics.glideslopeDeg,
+    fxState,
+    timeSec
+  );
 
   renderer.render(scene, camera);
 }
@@ -612,7 +681,6 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// Expose read-only diagnostic hook for automated headless screenshot QA
 window.__CLOUDBURST__ = {
   ready: true,
   getState: () => ({
@@ -628,6 +696,7 @@ window.__CLOUDBURST__ = {
     score: state.score,
     fuel: Math.round(state.fuel),
     hull: Math.round(state.hull),
+    colliders: world?.colliders?.length ?? 0,
   }),
 };
 

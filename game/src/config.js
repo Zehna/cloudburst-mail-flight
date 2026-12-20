@@ -26,20 +26,32 @@ export const FUEL_BUOY = {
   radius: 42,
 };
 
+/** Landmark arch coordinates shared by world geometry & Thread-The-Needle collider/bonus. */
+export const SEA_ARCH = {
+  x: -205,
+  z: -290,
+  yaw: 0.62,
+  spanRadius: 34,
+  pillarRadius: 11.5,
+  archHeight: 33,
+};
+
 export const AIRCRAFT = {
   minSpeed: 22,       // m/s (~43 kt) stall warning floor
   stallSpeed: 24,     // m/s (~47 kt)
   cruiseSpeed: 54,    // m/s (~105 kt)
-  maxSpeed: 84,       // m/s (~163 kt)
-  boostSpeed: 98,     // m/s (~190 kt)
+  maxSpeed: 86,       // m/s (~167 kt)
+  boostSpeed: 102,    // m/s (~198 kt)
   idleThrottle: 0.16,
   defaultThrottle: 0.72,
   maxPitchRad: 0.78,
-  maxRollRad: 1.08,
-  turnRate: 1.15,
+  maxRollRad: 1.12,
+  turnRate: 1.05,
   pitchRate: 1.25,
-  rollRate: 2.35,
-  rudderRate: 0.65,
+  rollRate: 2.45,
+  rudderRate: 0.68,
+  adverseYaw: 0.09,
+  groundEffectAlt: 18, // ~1.5x wingspan flare cushion
   fuelBurnCruise: 0.0046, // per second at 100% throttle
   fuelBurnBoost: 0.0115,
   ringRadius: 24,

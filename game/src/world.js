@@ -1,9 +1,11 @@
 /**
- * Procedural sunlit tropical archipelago builder for Cloudburst Mail.
- * Single source of truth: getTerrainHeight(x, z) drives mesh geometry, foliage grounding, and collision.
+ * Procedural sunlit tropical archipelago builder for Cloudburst Mail (v4).
+ * Single source of truth: getTerrainHeight(x, z) and buildObstacleColliders() drive
+ * mesh geometry, 4-zone stratified cliffs, Beacon Bluff harbor village, broadleaf & palm foliage,
+ * moving Kelvin V-wake sailboats, 2-deck flat-bottom cumulus clouds, and exact collision.
  */
 import * as THREE from '../vendor/three.module.min.js';
-import { FUEL_BUOY, ISLAND_SPECS, RUNWAY, WATER_LEVEL } from './config.js';
+import { FUEL_BUOY, ISLAND_SPECS, RUNWAY, SEA_ARCH, WATER_LEVEL } from './config.js';
 import { clamp, createRng, fbm2D, lerp } from './random.js';
 import {
   createBargeTargetTexture,
@@ -13,6 +15,7 @@ import {
 import {
   createBeaconBeamMaterial,
   createCloudMaterial,
+  createKelvinWakeMaterial,
   createOceanMaterial,
   createSkyDomeMaterial,
 } from './shaders.js';
@@ -23,7 +26,6 @@ export function worldToRunwayLocal(x, z) {
   const dz = z - RUNWAY.z;
   const c = Math.cos(RUNWAY.headingRad);
   const s = Math.sin(RUNWAY.headingRad);
-  // Runway local +Z points away from threshold, -Z points along landing heading
   const u = dx * c - dz * s;
   const v = dx * s + dz * c;
   return { u, v };
@@ -61,7 +63,6 @@ export function getTerrainHeight(x, z) {
     let ih = -5 + smooth * (isl.height * (0.62 + ridge * 0.62));
 
     if (isl.plateau) {
-      // Sculpt a crisp cliffside mesa for Beacon Bluff airstrip
       const cliff = clamp((smooth - 0.14) / 0.32, 0, 1);
       ih = lerp(-5, RUNWAY.elevation + (ridge - 0.45) * 9, cliff * cliff * (3 - 2 * cliff));
       const { u, v } = worldToRunwayLocal(x, z);
@@ -75,7 +76,6 @@ export function getTerrainHeight(x, z) {
         const sblend = blend * blend * (3 - 2 * blend);
         ih = lerp(ih, RUNWAY.elevation - 0.18, sblend);
       }
-      // Carve a scenic western lagoon cove beside the harbor pier
       const covDist = Math.hypot(x - FUEL_BUOY.x, z - FUEL_BUOY.z);
       if (covDist < 95) {
         const cb = 1 - clamp(covDist / 95, 0, 1);
@@ -87,11 +87,53 @@ export function getTerrainHeight(x, z) {
   return h;
 }
 
-/** Generate vertex-colored terrain geometry for a single island spec. */
+/**
+ * Finite-difference terrain surface normal (normalized {nx, ny, nz}) for bounce physics and slope shading.
+ */
+export function getTerrainNormal(x, z) {
+  const e = 2.5;
+  const hL = getTerrainHeight(x - e, z);
+  const hR = getTerrainHeight(x + e, z);
+  const hD = getTerrainHeight(x, z - e);
+  const hU = getTerrainHeight(x, z + e);
+  const nx = hL - hR;
+  const ny = 2 * e;
+  const nz = hD - hU;
+  const len = Math.hypot(nx, ny, nz) || 1;
+  return { nx: nx / len, ny: ny / len, nz: nz / len };
+}
+
+/**
+ * Single-source-of-truth 3D obstacle colliders (cylinders & AABBs) for Lighthouse, Tower, Hangar,
+ * Radio Mast, and Sea Arch left/right rock pillars (center arch opening stays fly-through safe!).
+ */
+export function buildObstacleColliders() {
+  const lh = runwayLocalToWorld(36, -RUNWAY.length * 0.34);
+  const tw = runwayLocalToWorld(27, 12);
+  const hg = runwayLocalToWorld(30, 46);
+  const radio = runwayLocalToWorld(46, -24);
+
+  // Sea arch left & right stone piers in world space
+  const ac = Math.cos(SEA_ARCH.yaw);
+  const as = Math.sin(SEA_ARCH.yaw);
+  const archLeft = { x: SEA_ARCH.x - SEA_ARCH.spanRadius * ac, z: SEA_ARCH.z + SEA_ARCH.spanRadius * as };
+  const archRight = { x: SEA_ARCH.x + SEA_ARCH.spanRadius * ac, z: SEA_ARCH.z - SEA_ARCH.spanRadius * as };
+
+  return [
+    { id: 'lighthouse', label: 'Beacon Lighthouse', kind: 'cylinder', x: lh.x, z: lh.z, yMin: RUNWAY.elevation - 2, yMax: RUNWAY.elevation + 48, radius: 7.2 },
+    { id: 'tower', label: 'Control Tower', kind: 'cylinder', x: tw.x, z: tw.z, yMin: RUNWAY.elevation - 2, yMax: RUNWAY.elevation + 24, radius: 6.2 },
+    { id: 'hangar', label: 'Seaplane Hangar', kind: 'cylinder', x: hg.x, z: hg.z, yMin: RUNWAY.elevation - 2, yMax: RUNWAY.elevation + 14.5, radius: 12.2 },
+    { id: 'radio', label: 'Radio Beacon Mast', kind: 'cylinder', x: radio.x, z: radio.z, yMin: RUNWAY.elevation - 2, yMax: RUNWAY.elevation + 26, radius: 2.5 },
+    { id: 'arch-left', label: 'Sea Arch Pillar', kind: 'cylinder', x: archLeft.x, z: archLeft.z, yMin: -4, yMax: 37, radius: SEA_ARCH.pillarRadius },
+    { id: 'arch-right', label: 'Sea Arch Pillar', kind: 'cylinder', x: archRight.x, z: archRight.z, yMin: -4, yMax: 37, radius: SEA_ARCH.pillarRadius },
+  ];
+}
+
+/** Generate 4-zone height+slope+strata vertex-colored terrain mesh for an island. */
 function buildIslandMesh(isl) {
   const sizeX = isl.rx * 2.55;
   const sizeZ = isl.rz * 2.55;
-  const seg = isl.plateau ? 64 : 42;
+  const seg = isl.plateau ? 72 : 48;
   const geom = new THREE.PlaneGeometry(sizeX, sizeZ, seg, seg);
   geom.rotateX(-Math.PI * 0.5);
 
@@ -99,12 +141,14 @@ function buildIslandMesh(isl) {
   const colors = new Float32Array(pos.count * 3);
   const col = new THREE.Color();
 
-  const cWetSand = new THREE.Color('#b69e74');
-  const cBeach = new THREE.Color('#ecd8a7');
-  const cGrass = new THREE.Color('#4f9a4b');
-  const cGrassHi = new THREE.Color('#74b558');
-  const cCliff = new THREE.Color('#c69262');
-  const cRock = new THREE.Color('#8f7560');
+  const cWetSand = new THREE.Color('#c2a97e');
+  const cBeach = new THREE.Color('#f2dfa9');
+  const cGrassWarm = new THREE.Color('#5ea84f');
+  const cGrassDeep = new THREE.Color('#3f8243');
+  const cMossPeak = new THREE.Color('#709b4b');
+  const cStrataA = new THREE.Color('#bf8354');
+  const cStrataB = new THREE.Color('#7f6452');
+  const cStrataC = new THREE.Color('#d8ae7b');
 
   for (let i = 0; i < pos.count; i++) {
     const wx = isl.x + pos.getX(i);
@@ -112,22 +156,42 @@ function buildIslandMesh(isl) {
     const wy = getTerrainHeight(wx, wz);
     pos.setXYZ(i, wx, wy, wz);
 
-    // Estimate local slope via finite difference to color steep cliffs warm ochre-terracotta
-    const hx = getTerrainHeight(wx + 3.5, wz);
-    const hz = getTerrainHeight(wx, wz + 3.5);
-    const slope = Math.hypot(hx - wy, hz - wy) / 3.5;
+    const n = getTerrainNormal(wx, wz);
+    const patch = fbm2D(wx * 0.025, wz * 0.025, 3, 19);
 
-    if (wy < 1.2) {
-      col.copy(cWetSand);
-    } else if (wy < 4.6) {
-      col.copy(cWetSand).lerp(cBeach, clamp((wy - 1.2) / 3.4, 0, 1));
-    } else if (slope > 0.58) {
-      col.copy(cCliff).lerp(cRock, clamp((slope - 0.58) / 0.65, 0, 1));
+    if (wy < 2.2) {
+      // Zone 1: Wet cream-coral sand shoreline
+      col.copy(cWetSand).lerp(cBeach, clamp((wy + 1.0) / 3.2, 0, 1));
+    } else if (n.ny < 0.72) {
+      // Zone 2: Steep volcanic/limestone cliffs with horizontal sedimentary strata
+      const strataWave = Math.sin(wy * 0.85 + patch * 3.0) * 0.5 + 0.5;
+      col.copy(cStrataB).lerp(cStrataA, strataWave);
+      if (strataWave > 0.72) col.lerp(cStrataC, (strataWave - 0.72) * 2.1);
+    } else if (wy < 4.5) {
+      col.copy(cBeach).lerp(cGrassWarm, clamp((wy - 2.2) / 2.3, 0, 1));
     } else {
-      const grassMix = clamp((wy - 5) / 38, 0, 1);
-      col.copy(cGrass).lerp(cGrassHi, grassMix);
-      if (slope > 0.34) col.lerp(cCliff, clamp((slope - 0.34) / 0.28, 0, 1) * 0.65);
+      // Zone 3 & 4: Varied coastal meadow grass transitioning to sunlit summit moss
+      col.copy(cGrassDeep).lerp(cGrassWarm, patch);
+      if (wy > 38) col.lerp(cMossPeak, clamp((wy - 38) / 28, 0, 1) * 0.7);
+      if (n.ny < 0.84) {
+        const rockMix = clamp((0.84 - n.ny) / 0.12, 0, 1);
+        col.lerp(cStrataA, rockMix * 0.65);
+      }
     }
+
+    // Subtle warm sandy dirt footpath climbing from Harbor Cove toward Hangar on Beacon Bluff
+    if (isl.plateau && wy > 3.0) {
+      const pathT = clamp((wx - (FUEL_BUOY.x + 42)) / 180, 0, 1);
+      const pathZ = lerp(FUEL_BUOY.z + 10, RUNWAY.z + 52, pathT) + Math.sin(pathT * Math.PI * 2) * 14;
+      const dPath = Math.abs(wz - pathZ);
+      if (dPath < 5.5 && wx > FUEL_BUOY.x + 35 && wx < RUNWAY.x + 42) {
+        const { u, v } = worldToRunwayLocal(wx, wz);
+        if (Math.abs(u) > RUNWAY.width * 0.5 + 6 || Math.abs(v) > RUNWAY.length * 0.5 + 6) {
+          col.lerp(cBeach, (1 - dPath / 5.5) * 0.65);
+        }
+      }
+    }
+
     colors[i * 3] = col.r;
     colors[i * 3 + 1] = col.g;
     colors[i * 3 + 2] = col.b;
@@ -138,7 +202,7 @@ function buildIslandMesh(isl) {
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.88,
+    roughness: 0.90,
     metalness: 0.02,
   });
   const mesh = new THREE.Mesh(geom, mat);
@@ -147,60 +211,73 @@ function buildIslandMesh(isl) {
   return mesh;
 }
 
-/** Build instanced curved coconut palms anchored cleanly on beach/lowland terraces. */
-function buildFoliage(rng) {
+/** Build instanced 6-frond coconut palms, Ghibli broadleaf tropical tree clusters, shrubs, & shoreline rocks. */
+function buildFoliageAndRocks(rng) {
   const group = new THREE.Group();
   const palmSpots = [];
-  const pineSpots = [];
+  const broadleafSpots = [];
+  const rockSpots = [];
 
   for (const isl of ISLAND_SPECS) {
-    const count = isl.plateau ? 64 : 40;
+    const count = isl.plateau ? 74 : 46;
     for (let i = 0; i < count; i++) {
       const ang = rng() * Math.PI * 2;
-      const rad = 0.22 + rng() * 0.72;
+      const rad = 0.22 + rng() * 0.78;
       const x = isl.x + Math.cos(ang) * isl.rx * rad;
       const z = isl.z + Math.sin(ang) * isl.rz * rad;
       const y = getTerrainHeight(x, z);
+
+      if (y > -1.2 && y < 3.4) {
+        // Coastal shoreline boulders
+        rockSpots.push({ x, y: Math.max(-0.4, y - 0.5), z, sx: 2.2 + rng() * 3.8, sy: 1.4 + rng() * 2.2, sz: 2.0 + rng() * 3.4, rot: rng() * Math.PI * 2 });
+        continue;
+      }
       if (y < 3.4) continue;
+      const n = getTerrainNormal(x, z);
+      if (n.ny < 0.74) continue; // never stick trees on vertical rock cliffs
+
       if (isl.plateau) {
         const { u, v } = worldToRunwayLocal(x, z);
-        // Keep full obstacle-free runway corridor & southern final approach path clear of trees
-        if (Math.abs(u) < RUNWAY.width * 0.5 + 34 && v > -RUNWAY.length * 0.5 - 28 && v < RUNWAY.length * 0.5 + 95) continue;
-        // Keep lighthouse apron open
-        const lhPos = runwayLocalToWorld(38, -RUNWAY.length * 0.42);
-        if (Math.hypot(x - lhPos.x, z - lhPos.z) < 24) continue;
+        if (Math.abs(u) < RUNWAY.width * 0.5 + 34 && v > -RUNWAY.length * 0.5 - 28 && v < RUNWAY.length * 0.5 + 98) continue;
+        const lhPos = runwayLocalToWorld(36, -RUNWAY.length * 0.34);
+        if (Math.hypot(x - lhPos.x, z - lhPos.z) < 26) continue;
+        // Leave clear terrace for harbor cottages
+        if (x > -60 && x < 45 && z > -245 && z < -145) continue;
       }
-      if (y < 22) {
-        palmSpots.push({ x, y, z, s: 0.85 + rng() * 0.6, rot: rng() * Math.PI * 2 });
+
+      if (y < 20) {
+        palmSpots.push({ x, y, z, s: 0.85 + rng() * 0.55, rot: rng() * Math.PI * 2 });
       } else {
-        pineSpots.push({ x, y, z, s: 0.9 + rng() * 0.65, rot: rng() * Math.PI * 2 });
+        broadleafSpots.push({ x, y, z, s: 0.85 + rng() * 0.65, rot: rng() * Math.PI * 2 });
       }
     }
   }
 
-  // Curved palm trunks & 6-frond arched tropical coconut crowns (zero umbrella cones!)
-  const matTrunk = new THREE.MeshStandardMaterial({ color: '#7d5b3e', roughness: 0.9 });
-  const matFrond = new THREE.MeshStandardMaterial({ color: '#2f8f45', roughness: 0.72, side: THREE.DoubleSide });
-  const matPine = new THREE.MeshStandardMaterial({ color: '#2c6f3e', roughness: 0.85 });
+  const matTrunk = new THREE.MeshStandardMaterial({ color: '#7a5638', roughness: 0.90 });
+  const matFrond = new THREE.MeshStandardMaterial({ color: '#339448', roughness: 0.72, side: THREE.DoubleSide });
+  const matLeafA = new THREE.MeshStandardMaterial({ color: '#469648', roughness: 0.82 });
+  const matLeafB = new THREE.MeshStandardMaterial({ color: '#61ab4c', roughness: 0.78 });
+  const matLeafC = new THREE.MeshStandardMaterial({ color: '#357840', roughness: 0.86 });
+  const matRock = new THREE.MeshStandardMaterial({ color: '#8f7b68', roughness: 0.94 });
 
+  // ── 6-frond arched coconut palms ──
   const trunkCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(0.45, 3.2, 0.2),
     new THREE.Vector3(1.15, 6.8, 0.45),
     new THREE.Vector3(1.65, 9.6, 0.55),
   ]);
-  const trunkGeom = new THREE.TubeGeometry(trunkCurve, 8, 0.36, 6, false);
+  const trunkGeom = new THREE.TubeGeometry(trunkCurve, 8, 0.35, 6, false);
   const trunks = new THREE.InstancedMesh(trunkGeom, matTrunk, Math.max(1, palmSpots.length));
   trunks.castShadow = true;
 
-  // Individual arched frond blade geometry merged into 6-blade rosette
   const frondBlade = new THREE.PlaneGeometry(1.1, 4.8, 1, 4);
   const fPos = frondBlade.attributes.position;
   for (let i = 0; i < fPos.count; i++) {
-    const fy = fPos.getY(i) + 2.4; // 0..4.8 along length
+    const fy = fPos.getY(i) + 2.4;
     const t = fy / 4.8;
-    const fx = fPos.getX(i) * (1 - t * 0.72); // taper to point
-    const fz = Math.sin(t * Math.PI) * 1.1 - t * t * 2.1; // graceful droop arch
+    const fx = fPos.getX(i) * (1 - t * 0.72);
+    const fz = Math.sin(t * Math.PI) * 1.1 - t * t * 2.1;
     fPos.setXYZ(i, fx, fz, fy);
   }
   frondBlade.computeVertexNormals();
@@ -219,7 +296,6 @@ function buildFoliage(rng) {
     dummy.scale.setScalar(p.s);
     dummy.updateMatrix();
     trunks.setMatrixAt(idx, dummy.matrix);
-    // Anchor all 6 arching frond blades at the bent crown tip
     for (let b = 0; b < 6; b++) {
       const ang = p.rot + (b / 6) * Math.PI * 2;
       const tipX = p.x + (1.65 * Math.cos(p.rot) + 0.55 * Math.sin(p.rot)) * p.s;
@@ -231,40 +307,103 @@ function buildFoliage(rng) {
       fronds[b].setMatrixAt(idx, fDummy.matrix);
     }
   });
-  if (palmSpots.length > 0) {
-    group.add(trunks, ...fronds);
-  }
+  if (palmSpots.length > 0) group.add(trunks, ...fronds);
 
-  // Coastal cliff pines (two-tier silhouettes)
-  if (pineSpots.length > 0) {
-    const pTrunkG = new THREE.CylinderGeometry(0.35, 0.5, 5.5, 6);
-    pTrunkG.translate(0, 2.75, 0);
-    const pCrown1G = new THREE.ConeGeometry(3.8, 7.2, 7);
-    pCrown1G.translate(0, 6.8, 0);
-    const pCrown2G = new THREE.ConeGeometry(2.6, 5.5, 7);
-    pCrown2G.translate(0, 10.2, 0);
+  // ── Ghibli-style Multi-Cluster Broadleaf Tropical Trees (replaces stiff cone pines!) ──
+  if (broadleafSpots.length > 0) {
+    const bTrunkG = new THREE.CylinderGeometry(0.32, 0.56, 5.2, 6);
+    bTrunkG.translate(0, 2.6, 0);
+    const puffG = new THREE.IcosahedronGeometry(1, 1);
 
-    const pTrunks = new THREE.InstancedMesh(pTrunkG, matTrunk, pineSpots.length);
-    const pC1 = new THREE.InstancedMesh(pCrown1G, matPine, pineSpots.length);
-    const pC2 = new THREE.InstancedMesh(pCrown2G, matPine, pineSpots.length);
-    pC1.castShadow = true;
+    const bTrunks = new THREE.InstancedMesh(bTrunkG, matTrunk, broadleafSpots.length);
+    const bCan1 = new THREE.InstancedMesh(puffG, matLeafA, broadleafSpots.length);
+    const bCan2 = new THREE.InstancedMesh(puffG, matLeafB, broadleafSpots.length);
+    const bCan3 = new THREE.InstancedMesh(puffG, matLeafC, broadleafSpots.length);
+    bCan1.castShadow = true;
+    bCan2.castShadow = true;
 
-    pineSpots.forEach((p, idx) => {
-      dummy.position.set(p.x, p.y - 0.4, p.z);
+    broadleafSpots.forEach((p, idx) => {
+      dummy.position.set(p.x, p.y - 0.45, p.z);
       dummy.rotation.set(0, p.rot, 0);
       dummy.scale.setScalar(p.s);
       dummy.updateMatrix();
-      pTrunks.setMatrixAt(idx, dummy.matrix);
-      pC1.setMatrixAt(idx, dummy.matrix);
-      pC2.setMatrixAt(idx, dummy.matrix);
+      bTrunks.setMatrixAt(idx, dummy.matrix);
+
+      // Main central rounded crown
+      fDummy.position.set(p.x, p.y + 6.3 * p.s, p.z);
+      fDummy.rotation.set(0.1, p.rot, 0.1);
+      fDummy.scale.set(4.1 * p.s, 3.0 * p.s, 3.8 * p.s);
+      fDummy.updateMatrix();
+      bCan1.setMatrixAt(idx, fDummy.matrix);
+
+      // Sunlit upper-offset canopy cluster
+      fDummy.position.set(p.x + Math.cos(p.rot) * 1.9 * p.s, p.y + 7.9 * p.s, p.z + Math.sin(p.rot) * 1.9 * p.s);
+      fDummy.scale.set(2.9 * p.s, 2.3 * p.s, 2.8 * p.s);
+      fDummy.updateMatrix();
+      bCan2.setMatrixAt(idx, fDummy.matrix);
+
+      // Shaded lower side-crown cluster
+      fDummy.position.set(p.x - Math.cos(p.rot) * 2.1 * p.s, p.y + 5.4 * p.s, p.z - Math.sin(p.rot) * 1.8 * p.s);
+      fDummy.scale.set(3.0 * p.s, 2.2 * p.s, 2.9 * p.s);
+      fDummy.updateMatrix();
+      bCan3.setMatrixAt(idx, fDummy.matrix);
     });
-    group.add(pTrunks, pC1, pC2);
+    group.add(bTrunks, bCan1, bCan2, bCan3);
+  }
+
+  // ── Instanced Coastal Reef & Beach Boulders ──
+  if (rockSpots.length > 0) {
+    const rockG = new THREE.DodecahedronGeometry(1, 0);
+    const rocks = new THREE.InstancedMesh(rockG, matRock, rockSpots.length);
+    rocks.receiveShadow = true;
+    rocks.castShadow = true;
+    rockSpots.forEach((r, idx) => {
+      dummy.position.set(r.x, r.y, r.z);
+      dummy.rotation.set(r.rot * 0.4, r.rot, r.rot * 0.3);
+      dummy.scale.set(r.sx, r.sy, r.sz);
+      dummy.updateMatrix();
+      rocks.setMatrixAt(idx, dummy.matrix);
+    });
+    group.add(rocks);
   }
 
   return group;
 }
 
-/** Build Beacon Bluff airstrip, lighthouse, tower, hangar, windsock, PAPI lights, and harbor pier. */
+/** Build a whitewashed Mediterranean/tropical cottage with warm terracotta gable roof. */
+function createCottageMesh(scale = 1) {
+  const g = new THREE.Group();
+  const wall = new THREE.Mesh(
+    new THREE.BoxGeometry(9.5, 5.2, 7.6),
+    new THREE.MeshStandardMaterial({ color: '#f7eedc', roughness: 0.85 })
+  );
+  wall.position.y = 2.6;
+  wall.castShadow = true;
+  wall.receiveShadow = true;
+  g.add(wall);
+
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(7.2, 3.6, 4),
+    new THREE.MeshStandardMaterial({ color: '#c95a36', roughness: 0.72 })
+  );
+  roof.rotation.y = Math.PI * 0.25;
+  roof.scale.set(1.12, 1.0, 0.92);
+  roof.position.y = 7.0;
+  roof.castShadow = true;
+  g.add(roof);
+
+  // Warm glowing cottage windows
+  const winMat = new THREE.MeshBasicMaterial({ color: '#ffe099' });
+  for (const wx of [-2.4, 2.4]) {
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.7), winMat);
+    w.position.set(wx, 2.9, 3.85);
+    g.add(w);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** Build Beacon Bluff airstrip, lighthouse, tower, hangar, radio mast, village cottages, pier & moving sailboats. */
 function buildBeaconBluffStructures() {
   const group = new THREE.Group();
   const rwGroup = new THREE.Group();
@@ -282,7 +421,7 @@ function buildBeaconBluffStructures() {
   rwMesh.receiveShadow = true;
   rwGroup.add(rwMesh);
 
-  // Runway edge amber/white beacon bulbs
+  // Runway edge amber/green beacons
   const matBulbW = new THREE.MeshBasicMaterial({ color: '#fff3d4' });
   const matBulbG = new THREE.MeshBasicMaterial({ color: '#4ff59a' });
   const bulbGeom = new THREE.SphereGeometry(0.65, 8, 8);
@@ -295,7 +434,7 @@ function buildBeaconBluffStructures() {
     }
   }
 
-  // PAPI 4-light Glideslope array beside the southern approach threshold (RWY 27)
+  // PAPI 4-light Glideslope array beside RWY 35 threshold
   const papiLamps = [];
   for (let i = 0; i < 4; i++) {
     const box = new THREE.Mesh(
@@ -313,7 +452,7 @@ function buildBeaconBluffStructures() {
     papiLamps.push(lens);
   }
 
-  // Red-and-cream striped coastal Lighthouse beside the runway's NE cliff overlook
+  // Red-and-cream striped coastal Lighthouse
   const lhGroup = new THREE.Group();
   lhGroup.position.set(36, 0, -RUNWAY.length * 0.34);
   const lhBase = new THREE.Mesh(
@@ -333,7 +472,6 @@ function buildBeaconBluffStructures() {
   lhTower.castShadow = true;
   lhGroup.add(lhTower);
 
-  // Gallery deck + railing
   const deck = new THREE.Mesh(
     new THREE.CylinderGeometry(6.0, 5.8, 1.2, 18),
     new THREE.MeshStandardMaterial({ color: '#2b3644', roughness: 0.5, metalness: 0.4 })
@@ -341,7 +479,6 @@ function buildBeaconBluffStructures() {
   deck.position.y = 38.0;
   lhGroup.add(deck);
 
-  // Glowing amber lantern room + cupola dome
   const lantern = new THREE.Mesh(
     new THREE.CylinderGeometry(3.7, 3.7, 5.2, 14),
     new THREE.MeshBasicMaterial({ color: '#ffe59c' })
@@ -356,7 +493,6 @@ function buildBeaconBluffStructures() {
   dome.position.y = 45.8;
   lhGroup.add(dome);
 
-  // Rotating twin volumetric light beams
   const beamPivot = new THREE.Group();
   beamPivot.position.y = 41.2;
   const beamMat = createBeaconBeamMaterial();
@@ -415,6 +551,25 @@ function buildBeaconBluffStructures() {
   hangar.add(hRoof);
   rwGroup.add(hangar);
 
+  // Red-and-white Radio Beacon Mast with blinking obstruction lamp
+  const radioGroup = new THREE.Group();
+  radioGroup.position.set(46, 0, -24);
+  for (let i = 0; i < 4; i++) {
+    const seg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65 - i * 0.12, 0.85 - i * 0.12, 6.2, 6),
+      new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#d83f2b' : '#f6efe0', roughness: 0.55 })
+    );
+    seg.position.y = 3.1 + i * 6.2;
+    radioGroup.add(seg);
+  }
+  const radioLamp = new THREE.Mesh(
+    new THREE.SphereGeometry(0.9, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#ff3b30' })
+  );
+  radioLamp.position.y = 25.5;
+  radioGroup.add(radioLamp);
+  rwGroup.add(radioGroup);
+
   // Animated orange-and-white striped Windsock
   const wsPole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 12, 8), matTimber);
   wsPole.position.set(-22, 6, 42);
@@ -438,23 +593,59 @@ function buildBeaconBluffStructures() {
 
   group.add(rwGroup);
 
-  // ── Harbor Pier, Fuel Buoy & Moored Sailboat down in the western lagoon cove ──
+  // ── Beacon Bluff Coastal Village (5 Terracotta-Roof Cottages!) ──
+  const cottageSpecs = [
+    { u: -44, v: 62, rot: 0.35, s: 1.05 },
+    { u: -56, v: 42, rot: 0.82, s: 0.92 },
+    { u: -48, v: 18, rot: 0.15, s: 1.00 },
+    { u: 56, v: 26, rot: -0.9, s: 0.95 },
+    { u: 52, v: -6, rot: -1.35, s: 1.08 },
+  ];
+  for (const cs of cottageSpecs) {
+    const wp = runwayLocalToWorld(cs.u, cs.v);
+    const wy = getTerrainHeight(wp.x, wp.z);
+    if (wy > 6) {
+      const c = createCottageMesh(cs.s);
+      c.position.set(wp.x, wy - 0.6, wp.z);
+      c.rotation.y = cs.rot;
+      group.add(c);
+    }
+  }
+
+  // ── Harbor Pier dressed with Mail Crates, Fuel Barrels & Bollards ──
   const pierGroup = new THREE.Group();
   pierGroup.position.set(FUEL_BUOY.x + 28, WATER_LEVEL + 1.4, FUEL_BUOY.z);
-  const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(36, 1.1, 7.5), matTimber);
+  const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(38, 1.1, 8.2), matTimber);
   deckMesh.castShadow = true;
   deckMesh.receiveShadow = true;
   pierGroup.add(deckMesh);
-  for (let px = -14; px <= 14; px += 7) {
-    for (const pz of [-3.2, 3.2]) {
+  for (let px = -15; px <= 15; px += 7.5) {
+    for (const pz of [-3.4, 3.4]) {
       const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 5.5, 8), matTimber);
       piling.position.set(px, -2.0, pz);
       pierGroup.add(piling);
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.1, 8), matTimber);
+      bollard.position.set(px, 1.0, pz);
+      pierGroup.add(bollard);
     }
+  }
+  // Stacked cargo mail crates & red/gold fuel barrels on pier
+  const matCrate = new THREE.MeshStandardMaterial({ color: '#c48f4d', roughness: 0.85 });
+  const matBarrel = new THREE.MeshStandardMaterial({ color: '#df4532', roughness: 0.45 });
+  for (const [cx, cy, cz, cs] of [[-11, 1.4, -1.5, 1.8], [-9, 1.4, -1.7, 1.5], [-10, 3.0, -1.6, 1.35], [8, 1.4, 1.6, 1.9]]) {
+    const cr = new THREE.Mesh(new THREE.BoxGeometry(cs, cs, cs), matCrate);
+    cr.position.set(cx, cy, cz);
+    cr.castShadow = true;
+    pierGroup.add(cr);
+  }
+  for (const [bx, bz] of [[-4, 2.0], [-2.2, 2.3], [12, -1.8]]) {
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 1.9, 10), matBarrel);
+    br.position.set(bx, 1.5, bz);
+    pierGroup.add(br);
   }
   group.add(pierGroup);
 
-  // Floating Fuel Station Buoy (visual ring + red/white fuel tank)
+  // Floating Fuel Station Buoy
   const fuelGroup = new THREE.Group();
   fuelGroup.position.set(FUEL_BUOY.x, WATER_LEVEL + 1.5, FUEL_BUOY.z);
   const buoyHull = new THREE.Mesh(
@@ -478,51 +669,77 @@ function buildBeaconBluffStructures() {
   fuelGroup.add(fuelHalo);
   group.add(fuelGroup);
 
-  // Moored white sailboat drifting near the cove
-  const boat = new THREE.Group();
-  boat.position.set(FUEL_BUOY.x - 40, WATER_LEVEL + 0.8, FUEL_BUOY.z + 32);
-  const hull = new THREE.Mesh(
-    new THREE.BoxGeometry(4.2, 2.1, 10.5),
-    new THREE.MeshStandardMaterial({ color: '#f7f1e3', roughness: 0.5 })
-  );
-  boat.add(hull);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 12, 8), matTimber);
-  mast.position.y = 6.2;
-  boat.add(mast);
+  // ── 3 Animated Coastal Sailboats with Analytical Kelvin V-Wakes! ──
+  const wakeMat = createKelvinWakeMaterial();
+  const wakeGeom = new THREE.PlaneGeometry(24, 56, 1, 1);
+  wakeGeom.rotateX(-Math.PI * 0.5);
+  wakeGeom.translate(0, 0, 32); // extends behind boat stern (+Z)
+
   const sailShape = new THREE.Shape();
   sailShape.moveTo(0, 0);
-  sailShape.lineTo(0, 10.5);
-  sailShape.lineTo(5.6, 1.2);
+  sailShape.lineTo(0, 11.2);
+  sailShape.lineTo(6.2, 1.4);
   sailShape.closePath();
-  const sail = new THREE.Mesh(
-    new THREE.ShapeGeometry(sailShape),
-    new THREE.MeshStandardMaterial({ color: '#fff8ea', side: THREE.DoubleSide, roughness: 0.78 })
-  );
-  sail.position.set(0.2, 1.5, 0);
-  sail.rotation.y = Math.PI * 0.5;
-  boat.add(sail);
-  group.add(boat);
+  const sailGeom = new THREE.ShapeGeometry(sailShape);
 
-  return { group, beamPivot, windsockPivot, papiLamps, fuelHalo, boat };
+  const boatRoutes = [
+    { cx: 55, cz: 30, rx: 115, rz: 95, speed: 0.14, phase: 0.4, hullCol: '#f7f1e3', sailCol: '#fff8ea' },
+    { cx: -120, cz: -140, rx: 68, rz: 74, speed: -0.17, phase: 2.1, hullCol: '#d94834', sailCol: '#fff4da' },
+    { cx: 265, cz: -165, rx: 90, rz: 105, speed: 0.12, phase: 4.3, hullCol: '#24587e', sailCol: '#fffaee' },
+  ];
+  const sailboats = [];
+  for (const r of boatRoutes) {
+    const b = new THREE.Group();
+    const hull = new THREE.Mesh(
+      new THREE.BoxGeometry(4.2, 2.0, 11.0),
+      new THREE.MeshStandardMaterial({ color: r.hullCol, roughness: 0.48 })
+    );
+    hull.castShadow = true;
+    b.add(hull);
+    const prow = new THREE.Mesh(
+      new THREE.ConeGeometry(2.15, 3.6, 4),
+      new THREE.MeshStandardMaterial({ color: r.hullCol, roughness: 0.48 })
+    );
+    prow.rotation.set(-Math.PI * 0.5, Math.PI * 0.25, 0);
+    prow.position.z = -7.2;
+    b.add(prow);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 12.6, 8), matTimber);
+    mast.position.y = 6.4;
+    b.add(mast);
+    const sail = new THREE.Mesh(
+      sailGeom,
+      new THREE.MeshStandardMaterial({ color: r.sailCol, side: THREE.DoubleSide, roughness: 0.78 })
+    );
+    sail.position.set(0.15, 1.5, 0);
+    sail.rotation.y = Math.PI * 0.5;
+    b.add(sail);
+    const wake = new THREE.Mesh(wakeGeom, wakeMat);
+    wake.position.y = -0.35;
+    b.add(wake);
+    group.add(b);
+    sailboats.push({ group: b, route: r });
+  }
+
+  return { group, beamPivot, windsockPivot, papiLamps, fuelHalo, radioLamp, sailboats, wakeMat };
 }
 
-/** Build dramatic organic limestone sea arch framing the lagoon channel. */
+/** Build organic limestone Sea Arch at SEA_ARCH coordinates (fly-through center gap!). */
 function buildSeaArch() {
   const group = new THREE.Group();
-  group.position.set(-205, 0, -290);
-  group.rotation.y = 0.62;
+  group.position.set(SEA_ARCH.x, 0, SEA_ARCH.z);
+  group.rotation.y = SEA_ARCH.yaw;
   const matArch = new THREE.MeshStandardMaterial({ color: '#b7895c', roughness: 0.92 });
   const matMoss = new THREE.MeshStandardMaterial({ color: '#4d9247', roughness: 0.88 });
-  const arch = new THREE.Mesh(new THREE.TorusGeometry(34, 8.8, 12, 28, Math.PI), matArch);
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(SEA_ARCH.spanRadius, 8.6, 12, 28, Math.PI), matArch);
   arch.position.y = -3;
   arch.castShadow = true;
   arch.receiveShadow = true;
   group.add(arch);
-  // Natural stepped rock shoulders & rounded vegetated crest (no flat box!)
+
   const rockG = new THREE.DodecahedronGeometry(1, 1);
   for (const [rx, ry, rz, sx, sy, sz, isTop] of [
-    [-33, 6, 0, 14, 15, 13, false],
-    [33, 6, 0, 14, 15, 13, false],
+    [-SEA_ARCH.spanRadius, 6, 0, 14, 15, 13, false],
+    [SEA_ARCH.spanRadius, 6, 0, 14, 15, 13, false],
     [-16, 31, 0, 15, 6, 11, true],
     [0, 34, 0, 16, 7, 12, true],
     [16, 31, 0, 15, 6, 11, true],
@@ -537,42 +754,52 @@ function buildSeaArch() {
   return group;
 }
 
-/** Build volumetric-style sunlit cumulus cloud clusters arranged around the archipelago sky. */
+/** Build 2-deck flat-bottom sunlit cumulus clusters (low flyable deck + majestic high deck). */
 function buildClouds(preset, rng) {
   const group = new THREE.Group();
   const matCloud = createCloudMaterial(preset);
   const puffGeom = new THREE.IcosahedronGeometry(1, 2);
+  const cloudCenters = [];
 
-  const rings = [
-    { dist: 560, alt: 175, count: 8 },
-    { dist: 920, alt: 215, count: 10 },
-    { dist: 1280, alt: 260, count: 8 },
+  const decks = [
+    { dist: 460, alt: 138, spread: 24, count: 9, scale: 0.85 },  // Low fly-through cumulus deck
+    { dist: 840, alt: 235, spread: 38, count: 10, scale: 1.15 }, // Mid sunlit horizon deck
+    { dist: 1240, alt: 305, spread: 44, count: 9, scale: 1.38 }, // High dramatic anvil deck
   ];
-  for (const r of rings) {
+  for (const r of decks) {
     for (let i = 0; i < r.count; i++) {
-      const a = (i / r.count) * Math.PI * 2 + (rng() - 0.5) * 0.35;
-      const d = r.dist + (rng() - 0.5) * 160;
+      const a = (i / r.count) * Math.PI * 2 + (rng() - 0.5) * 0.34;
+      const d = r.dist + (rng() - 0.5) * 150;
+      const cx = Math.cos(a) * d;
+      const cy = r.alt + (rng() - 0.5) * r.spread;
+      const cz = Math.sin(a) * d;
       const cluster = new THREE.Group();
-      cluster.position.set(Math.cos(a) * d, r.alt + (rng() - 0.5) * 55, Math.sin(a) * d);
-      const puffs = 4 + Math.floor(rng() * 4);
+      cluster.position.set(cx, cy, cz);
+      const puffs = 5 + Math.floor(rng() * 3);
       for (let p = 0; p < puffs; p++) {
-        const sx = 28 + rng() * 34;
-        const sy = 16 + rng() * 20;
-        const sz = 24 + rng() * 30;
+        const isCenter = p === 0;
+        const sx = (isCenter ? 38 : 24 + rng() * 24) * r.scale;
+        const sy = (isCenter ? 24 : 14 + rng() * 14) * r.scale;
+        const sz = (isCenter ? 34 : 22 + rng() * 22) * r.scale;
         const puff = new THREE.Mesh(puffGeom, matCloud);
-        puff.position.set((rng() - 0.5) * 68, (rng() - 0.3) * 18, (rng() - 0.5) * 52);
+        // Align all puff bases near y=0 so the entire cluster shares a painterly flat base!
+        puff.position.set(
+          isCenter ? 0 : (rng() - 0.5) * 62 * r.scale,
+          isCenter ? 4 * r.scale : rng() * 6 * r.scale,
+          isCenter ? 0 : (rng() - 0.5) * 48 * r.scale
+        );
         puff.scale.set(sx, sy, sz);
         cluster.add(puff);
       }
       group.add(cluster);
+      cloudCenters.push({ x: cx, y: cy + 8 * r.scale, z: cz, r: 52 * r.scale });
     }
   }
-  return { group, matCloud };
+  return { group, matCloud, cloudCenters };
 }
 
 /** Build golden wind boost ring course for a given sortie. */
 function buildRings(sortie) {
-  // Scenic looping route curving over turquoise reefs, sea arch, and lining up on RWY 27
   const baseCourse = [
     { x: 10, y: 78, z: 210, yaw: 0.25 },
     { x: -72, y: 84, z: 105, yaw: 0.55 },
@@ -585,7 +812,6 @@ function buildRings(sortie) {
     { x: 355, y: 92, z: -225, yaw: -2.92 },
     { x: 310, y: 86, z: -40, yaw: 2.72 },
     { x: 215, y: 72, z: 115, yaw: 0.48 },
-    // Final gate lines up cleanly with Runway 35 approach path!
     { x: 158, y: 54, z: -55, yaw: RUNWAY.headingRad },
   ];
 
@@ -728,24 +954,21 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
   const rng = createRng(seed * 7919 + sortie.id * 97 + 13);
   const root = new THREE.Group();
 
-  // Sky dome
   const skyMat = createSkyDomeMaterial(preset);
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(2800, 32, 20), skyMat);
   root.add(skyDome);
 
-  // Ocean plane with animated Fresnel, island reef turquoise tint, and shoreline foam
   const oceanMat = createOceanMaterial(ISLAND_SPECS, preset);
   const ocean = new THREE.Mesh(new THREE.PlaneGeometry(5200, 5200, 72, 72), oceanMat);
   ocean.rotation.x = -Math.PI * 0.5;
   ocean.position.y = WATER_LEVEL;
   root.add(ocean);
 
-  // Procedural islands
   for (const isl of ISLAND_SPECS) {
     root.add(buildIslandMesh(isl));
   }
 
-  // Distant volcanic/mesa horizon islands (smooth multi-lobe silhouettes, zero raw pyramids!)
+  // Smooth volcanic/mesa distant silhouette islands
   const matFar = new THREE.MeshStandardMaterial({ color: '#6b9496', roughness: 0.95 });
   const moundGeom = new THREE.SphereGeometry(1, 14, 10);
   for (let i = 0; i < 9; i++) {
@@ -765,7 +988,7 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
     root.add(ig);
   }
 
-  root.add(buildFoliage(rng));
+  root.add(buildFoliageAndRocks(rng));
   const structures = buildBeaconBluffStructures();
   root.add(structures.group);
   root.add(buildSeaArch());
@@ -782,6 +1005,7 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
   const birdSet = buildSeabirds(rng);
   root.add(birdSet.group);
 
+  const colliders = buildObstacleColliders();
   scene.add(root);
 
   return {
@@ -789,6 +1013,8 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
     skyMat,
     oceanMat,
     cloudMat: clouds.matCloud,
+    cloudCenters: clouds.cloudCenters,
+    colliders,
     rings: ringSet.rings,
     drops: dropSet.drops,
     structures,
@@ -796,24 +1022,38 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
     update(timeSec, sortieObj, activeRingIdx, glideslopeDeg) {
       skyMat.uniforms.uTime.value = timeSec;
       oceanMat.uniforms.uTime.value = timeSec;
+      structures.wakeMat.uniforms.uTime.value = timeSec;
 
-      // Rotate lighthouse beam smoothly
       structures.beamPivot.rotation.y = timeSec * 0.72;
-
-      // Align windsock with sortie wind direction & ripple
       const windRad = (sortieObj.windDirDeg * Math.PI) / 180;
       structures.windsockPivot.rotation.y = windRad + Math.sin(timeSec * 4.5) * 0.12;
       structures.fuelHalo.rotation.z = timeSec * 0.9;
-      structures.boat.rotation.z = Math.sin(timeSec * 1.4) * 0.04;
-      structures.boat.position.y = WATER_LEVEL + 0.8 + Math.sin(timeSec * 1.8) * 0.25;
 
-      // Update PAPI 4-light glideslope (ideal = 3.2 deg)
+      // Blink red radio beacon mast
+      const blink = Math.sin(timeSec * 4.4) > 0.1;
+      structures.radioLamp.material.color.set(blink ? '#ff3b30' : '#4a1410');
+
+      // Sailboats cruising along turquoise lagoon loops with trailing Kelvin V-wakes
+      for (const sb of structures.sailboats) {
+        const r = sb.route;
+        const a = timeSec * r.speed + r.phase;
+        const bx = r.cx + Math.cos(a) * r.rx;
+        const bz = r.cz + Math.sin(a) * r.rz;
+        const vx = -Math.sin(a) * r.rx * r.speed;
+        const vz = Math.cos(a) * r.rz * r.speed;
+        sb.group.position.set(bx, WATER_LEVEL + 0.8 + Math.sin(timeSec * 1.9 + r.phase) * 0.2, bz);
+        // Boat bow points local -Z
+        sb.group.rotation.y = Math.atan2(-vx, -vz);
+        sb.group.rotation.z = Math.sin(timeSec * 1.5 + r.phase) * 0.05;
+      }
+
+      // Live PAPI 4-light glideslope (ideal 3.2 deg)
       const whiteCount = clamp(Math.round((glideslopeDeg - 1.5) / 1.1), 0, 4);
       structures.papiLamps.forEach((lamp, i) => {
         lamp.material.color.set(i < whiteCount ? '#fff8df' : '#ff473a');
       });
 
-      // Animate golden boost rings & color active vs cleared
+      // Animate golden boost rings
       for (const r of ringSet.rings) {
         r.spinner.rotation.z = timeSec * (r.cleared ? 0.4 : 1.5);
         if (r.cleared) {
@@ -836,19 +1076,14 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
         }
       }
 
-      // Pulse remaining drop-barge halos
       for (const d of dropSet.drops) {
         d.beacon.material.color.set(d.hit ? '#56e095' : '#5ee6e8');
         d.beacon.scale.setScalar(d.hit ? 0.88 : 0.96 + Math.sin(timeSec * 3.8 + d.index) * 0.08);
       }
 
-      // Flap & circle seabirds
       for (const b of birdSet.birds) {
         const a = timeSec * b.speed + b.phase;
-        const bx = b.cx + Math.cos(a) * b.rad;
-        const bz = b.cz + Math.sin(a) * b.rad;
-        const by = b.alt + Math.sin(a * 2.0) * 3.0;
-        b.group.position.set(bx, by, bz);
+        b.group.position.set(b.cx + Math.cos(a) * b.rad, b.alt + Math.sin(a * 2.0) * 3.0, b.cz + Math.sin(a) * b.rad);
         b.group.rotation.y = -a;
         const flap = Math.sin(timeSec * 6.5 + b.phase * 3) * 0.42;
         b.lw.rotation.z = flap;

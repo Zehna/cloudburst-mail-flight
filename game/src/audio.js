@@ -169,6 +169,38 @@ export class FlightAudio {
     this.playTone(170, 0.25, 'sawtooth', 0.24, 65);
   }
 
+  playSpark() {
+    this.playTone(460, 0.14, 'sawtooth', 0.20, 120);
+    setTimeout(() => this.playTone(980, 0.09, 'square', 0.12, 320), 35);
+  }
+
+  playSplash() {
+    if (!this.ready || !this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * 0.42);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(920, t);
+    f.frequency.exponentialRampToValueAtTime(280, t + 0.40);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.28, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.master);
+    src.start(t);
+  }
+
+  playArchFanfare() {
+    const notes = [587.33, 739.99, 880.0, 1174.66];
+    notes.forEach((n, idx) => setTimeout(() => this.playTone(n, 0.34, 'triangle', 0.22), idx * 70));
+  }
+
   playClick() {
     this.playTone(720, 0.06, 'sine', 0.12);
   }

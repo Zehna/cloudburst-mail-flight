@@ -219,8 +219,13 @@ export function createCloudMaterial(preset) {
     vertexShader: /* glsl */ `
       varying vec3 vNormalW;
       varying vec3 vWorldPos;
+      varying float vLocalY;
       void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
+        // Flatten underside of every puff into classic flat-bottom cumulus deck
+        vec3 pos = position;
+        if (pos.y < 0.0) pos.y *= 0.28;
+        vLocalY = pos.y;
+        vec4 wp = modelMatrix * vec4(pos, 1.0);
         vWorldPos = wp.xyz;
         vNormalW = normalize(mat3(modelMatrix) * normal);
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -236,24 +241,25 @@ export function createCloudMaterial(preset) {
       uniform float uFogFar;
       varying vec3 vNormalW;
       varying vec3 vWorldPos;
+      varying float vLocalY;
 
       void main() {
         vec3 n = normalize(vNormalW);
         vec3 s = normalize(uSunDir);
         vec3 v = normalize(cameraPosition - vWorldPos);
 
-        // Luminous painterly Ghibli cloud shading (warm cream crown, airy sky-periwinkle base)
+        // Flat cumulus base sits warm-cool shaded while upper domes catch sunlit cream
         float ndl = dot(n, s) * 0.5 + 0.5;
-        float topBias = clamp(n.y * 0.58 + 0.52, 0.0, 1.0);
-        float shade = clamp(mix(ndl, topBias, 0.55), 0.0, 1.0);
-        vec3 softShadow = mix(uShadow, uLit, 0.24);
-        vec3 col = mix(softShadow, uLit, smoothstep(0.10, 0.82, shade));
+        float topBias = smoothstep(-0.22, 0.72, vLocalY * 0.65 + n.y * 0.55);
+        float shade = clamp(mix(ndl, topBias, 0.58), 0.0, 1.0);
+        vec3 warmBase = mix(uShadow, uLit * vec3(0.92, 0.90, 0.96), 0.22);
+        vec3 col = mix(warmBase, uLit, smoothstep(0.08, 0.80, shade));
 
         // Henyey-Greenstein-inspired forward scattering silver lining
         float cosTheta = max(dot(-v, s), 0.0);
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 2.2);
-        float hg = pow(cosTheta, 4.0) * 0.42 + rim * 0.42;
-        col += uSunGlow * hg * 0.36;
+        float rim = pow(1.0 - max(dot(n, v), 0.0), 2.1);
+        float hg = pow(cosTheta, 4.0) * 0.45 + rim * 0.45;
+        col += uSunGlow * hg * (0.24 + 0.22 * topBias);
 
         float distCam = length(cameraPosition - vWorldPos);
         float fogT = smoothstep(uFogNear, uFogFar, distCam);
@@ -294,6 +300,57 @@ export function createBeaconBeamMaterial() {
         float fade = pow(clamp(vUv.y, 0.0, 1.0), 1.45);
         float edge = pow(abs(vNormalV.z), 0.65);
         gl_FragColor = vec4(uColor, fade * edge * 0.28);
+      }
+    `,
+  });
+}
+
+/**
+ * Analytical Kelvin V-wake shader (~19.5 deg diverging cusp arms + frothy centerline stern trail)
+ * for moving lagoon sailboats and seaplane water skimming.
+ */
+export function createKelvinWakeMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.78 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uOpacity;
+      varying vec2 vUv;
+
+      void main() {
+        // vUv.y = 0 at bow/stern origin, 1 at far tail; vUv.x = 0..1 across width
+        float x = (vUv.x - 0.5) * 2.0;
+        float y = clamp(vUv.y, 0.0, 1.0);
+
+        // Diverging Kelvin V-wedge arms expanding linearly with stern distance
+        float armPos = 0.06 + y * 0.78;
+        float armDist = abs(abs(x) - armPos);
+        float arm = exp(-armDist * armDist * 95.0);
+        float ripples = 0.65 + 0.35 * sin(y * 34.0 - uTime * 5.2 - abs(x) * 14.0);
+
+        // Frothy center stern slipstream
+        float centerFoam = exp(-x * x * 18.0) * (1.0 - y * 0.85) * (0.68 + 0.32 * sin(y * 46.0 - uTime * 6.5));
+
+        // Smooth fade-in behind hull and gradual dissipation at tail
+        float env = smoothstep(0.0, 0.08, y) * pow(1.0 - y, 1.35);
+        float alpha = clamp((arm * ripples * 0.92 + centerFoam * 0.62) * env * uOpacity, 0.0, 0.90);
+        if (alpha < 0.02) discard;
+
+        vec3 col = mix(vec3(0.76, 0.96, 0.98), vec3(0.98, 0.995, 1.0), clamp(arm + centerFoam, 0.0, 1.0));
+        gl_FragColor = vec4(col, alpha);
       }
     `,
   });

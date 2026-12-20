@@ -1,28 +1,109 @@
 /**
- * Crisp glassmorphic aviation HUD for Cloudburst Mail.
- * Renders scrolling HDG compass tape, ALT/SPD/VSI/WIND, mission progress, Fuel/Hull bars,
- * mini brass attitude dial, PAPI glideslope card, pitch ladder + FPV, 3D waypoint bracket,
- * unobstructed title screen, and landing/crash telemetry debrief.
+ * Crisp glassmorphic aviation HUD for Cloudburst Mail (v4).
+ * Includes baked 256x256 hillshaded Archipelago Tactical Minimap, unified RWY 35 THR distance,
+ * scrolling HDG tape, ALT/SPD/VSI/WIND, Fuel/Hull/Throttle bars, boost speed-lines & cloud mist
+ * overlays, SVG pitch ladder, 3D waypoint diamond, unobstructed title screen, and S/A/B/C debrief.
  */
-import { RUNWAY, SORTIES } from './config.js';
+import { FUEL_BUOY, RUNWAY, SORTIES, WATER_LEVEL } from './config.js';
 import { clamp, wrapAngle, wrapDeg360 } from './random.js';
+import { getTerrainHeight, runwayLocalToWorld } from './world.js';
 
 function degToCardinal(deg) {
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   return dirs[Math.round(deg / 45) % 8];
 }
 
+const MAP_EXTENT = 720; // world radius baked into 256x256 offscreen radar texture
+const MAP_TEX_SIZE = 256;
+
 export class FlightHUD {
   constructor(rootEl, callbacks) {
     this.root = rootEl;
     this.cb = callbacks;
-    this.lastScreen = '';
     this.buildDOM();
-    this.miniCtx = this.el.miniCanvas.getContext('2d');
+    this.miniCtx = this.el.minimapCanvas.getContext('2d');
+    this.bakedMap = this.bakeTerrainMinimap();
+  }
+
+  /**
+   * Pre-bake archipelago terrain heightmap + central-difference hillshade + RWY 35 strip once at boot.
+   */
+  bakeTerrainMinimap() {
+    const c = document.createElement('canvas');
+    c.width = MAP_TEX_SIZE;
+    c.height = MAP_TEX_SIZE;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(MAP_TEX_SIZE, MAP_TEX_SIZE);
+    const d = img.data;
+
+    const stepWorld = (MAP_EXTENT * 2) / MAP_TEX_SIZE;
+    for (let py = 0; py < MAP_TEX_SIZE; py++) {
+      const wz = -MAP_EXTENT + (py + 0.5) * stepWorld;
+      for (let px = 0; px < MAP_TEX_SIZE; px++) {
+        const wx = -MAP_EXTENT + (px + 0.5) * stepWorld;
+        const h = getTerrainHeight(wx, wz);
+        const idx = (py * MAP_TEX_SIZE + px) * 4;
+
+        let r, g, b;
+        if (h <= WATER_LEVEL) {
+          // Deep ocean -> shallow turquoise lagoon shelf
+          const shallow = clamp(1 - (-h) / 7.5, 0, 1);
+          r = Math.round(11 + shallow * 24);
+          g = Math.round(62 + shallow * 108);
+          b = Math.round(108 + shallow * 64);
+        } else {
+          // Central-difference hillshade lit from NW
+          const hx = getTerrainHeight(wx + 8, wz) - getTerrainHeight(wx - 8, wz);
+          const hz = getTerrainHeight(wx, wz + 8) - getTerrainHeight(wx, wz - 8);
+          const shade = clamp(0.88 - (hx + hz) * 0.016, 0.58, 1.24);
+          if (h < 3.4) {
+            r = 228 * shade; g = 205 * shade; b = 152 * shade;
+          } else if (h < 36) {
+            r = 86 * shade; g = 156 * shade; b = 78 * shade;
+          } else {
+            r = 148 * shade; g = 132 * shade; b = 96 * shade;
+          }
+        }
+        d[idx] = clamp(Math.round(r), 0, 255);
+        d[idx + 1] = clamp(Math.round(g), 0, 255);
+        d[idx + 2] = clamp(Math.round(b), 0, 255);
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // Draw RWY 35 centerline bar directly onto baked map
+    const toPx = (wx, wz) => [
+      ((wx + MAP_EXTENT) / (MAP_EXTENT * 2)) * MAP_TEX_SIZE,
+      ((wz + MAP_EXTENT) / (MAP_EXTENT * 2)) * MAP_TEX_SIZE,
+    ];
+    const pStart = runwayLocalToWorld(0, RUNWAY.length * 0.48);
+    const pEnd = runwayLocalToWorld(0, -RUNWAY.length * 0.48);
+    const [x0, y0] = toPx(pStart.x, pStart.z);
+    const [x1, y1] = toPx(pEnd.x, pEnd.z);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    // Green fuel buoy marker
+    const [fx, fy] = toPx(FUEL_BUOY.x, FUEL_BUOY.z);
+    ctx.fillStyle = '#44f298';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    return c;
   }
 
   buildDOM() {
     this.root.innerHTML = `
+      <div id="fx-boost" class="fx-layer"></div>
+      <div id="fx-cloud" class="fx-layer"></div>
+      <div id="fx-lightning" class="fx-layer"></div>
       <svg id="reticle-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"></svg>
 
       <!-- Active Flight HUD Layer -->
@@ -114,9 +195,9 @@ export class FlightHUD {
           <div id="wp-label" class="wp-label">RING 1 · 180M</div>
         </div>
 
-        <!-- Lower-left Mini Brass Attitude Card (shown in chase view) -->
+        <!-- Lower-left Tactical Archipelago Radar Minimap + Flight Attitude Readout -->
         <div id="mini-gauge" class="mini-gauge-wrap glass-pill">
-          <canvas id="mini-attitude" width="136" height="136"></canvas>
+          <canvas id="minimap-canvas" width="244" height="244"></canvas>
           <div class="mini-stats">
             <div class="row"><span class="k">BANK</span><span id="mini-bank" class="v">0°</span></div>
             <div class="row"><span class="k">PITCH</span><span id="mini-pitch" class="v">0°</span></div>
@@ -130,10 +211,10 @@ export class FlightHUD {
           <kbd>W/S</kbd> Pitch · <kbd>A/D</kbd> Bank · <kbd>Q/E</kbd> Rudder · <kbd>Shift</kbd> Boost · <kbd>C</kbd> Cam · <kbd>F</kbd> Drop · <kbd>R</kbd> Reset
         </div>
 
-        <!-- Lower-right Runway / PAPI Glideslope Card -->
+        <!-- Lower-right Runway / PAPI Glideslope Card (unified THR threshold distance!) -->
         <div class="approach-card glass-pill">
           <div class="approach-head">
-            <span>${RUNWAY.label}</span>
+            <span>${RUNWAY.label} THR</span>
             <span id="rwy-dist">590 M</span>
           </div>
           <div id="papi-lights" class="papi-lights">
@@ -159,11 +240,16 @@ export class FlightHUD {
         </div>
       </div>
 
-      <!-- Debrief / Landing / Crash Modal -->
+      <!-- Debrief / Landing / Crash Modal (with S/A/B/C rating badge) -->
       <div id="debrief-layer" class="debrief-wrap hidden">
         <div class="debrief-card glass-pill">
-          <span id="deb-badge" class="debrief-badge">TOUCHDOWN</span>
-          <h2 id="deb-title" class="debrief-title">Mail Delivered!</h2>
+          <div class="debrief-head-row">
+            <div>
+              <span id="deb-badge" class="debrief-badge">TOUCHDOWN</span>
+              <h2 id="deb-title" class="debrief-title" style="margin-top:6px">Mail Delivered!</h2>
+            </div>
+            <div id="deb-grade" class="debrief-grade">S</div>
+          </div>
           <p id="deb-reason" class="debrief-reason"></p>
           <div id="deb-grid" class="debrief-grid"></div>
           <div class="debrief-btns">
@@ -176,6 +262,9 @@ export class FlightHUD {
     `;
 
     this.el = {
+      fxBoost: this.root.querySelector('#fx-boost'),
+      fxCloud: this.root.querySelector('#fx-cloud'),
+      fxLightning: this.root.querySelector('#fx-lightning'),
       reticle: this.root.querySelector('#reticle-svg'),
       playLayer: this.root.querySelector('#play-layer'),
       titleLayer: this.root.querySelector('#title-layer'),
@@ -211,7 +300,7 @@ export class FlightHUD {
       wpDiamond: this.root.querySelector('#wp-diamond'),
       wpLabel: this.root.querySelector('#wp-label'),
       miniGauge: this.root.querySelector('#mini-gauge'),
-      miniCanvas: this.root.querySelector('#mini-attitude'),
+      minimapCanvas: this.root.querySelector('#minimap-canvas'),
       miniBank: this.root.querySelector('#mini-bank'),
       miniPitch: this.root.querySelector('#mini-pitch'),
       miniTime: this.root.querySelector('#mini-time'),
@@ -224,6 +313,7 @@ export class FlightHUD {
       btnPlay: this.root.querySelector('#btn-play'),
       debBadge: this.root.querySelector('#deb-badge'),
       debTitle: this.root.querySelector('#deb-title'),
+      debGrade: this.root.querySelector('#deb-grade'),
       debReason: this.root.querySelector('#deb-reason'),
       debGrid: this.root.querySelector('#deb-grid'),
       btnDebMenu: this.root.querySelector('#btn-deb-menu'),
@@ -231,7 +321,6 @@ export class FlightHUD {
       btnDebNext: this.root.querySelector('#btn-deb-next'),
     };
 
-    // Build sortie selector cards
     SORTIES.forEach((s) => {
       const btn = document.createElement('button');
       btn.className = 'sortie-chip';
@@ -250,59 +339,144 @@ export class FlightHUD {
     this.el.btnDebNext.addEventListener('click', () => this.cb.onNextSortie());
   }
 
-  drawMiniAttitude(state) {
+  /**
+   * Draw north-up, player-centered archipelago tactical radar minimap.
+   */
+  drawMinimap(state, sortie, rings, drops, activeTarget, timeSec) {
     const ctx = this.miniCtx;
-    const s = 136;
+    const s = 244;
     const c = s * 0.5;
+    const radarRangeM = 540; // world meters from center to radar rim
+    const pxPerM = (c - 6) / radarRangeM;
+
     ctx.clearRect(0, 0, s, s);
     ctx.save();
     ctx.beginPath();
-    ctx.arc(c, c, c - 6, 0, Math.PI * 2);
+    ctx.arc(c, c, c - 3, 0, Math.PI * 2);
     ctx.clip();
 
+    // Ocean backdrop
+    ctx.fillStyle = '#0c3f6b';
+    ctx.fillRect(0, 0, s, s);
+
+    // Draw baked hillshaded terrain centered on player (north-up!)
+    const mapPxSpan = (MAP_EXTENT * 2) * pxPerM;
+    const dx = c - (state.x + MAP_EXTENT) * pxPerM;
+    const dy = c - (state.z + MAP_EXTENT) * pxPerM;
+    ctx.drawImage(this.bakedMap, dx, dy, mapPxSpan, mapPxSpan);
+
+    // Subtle concentric radar range rings
+    ctx.strokeStyle = 'rgba(255, 245, 220, 0.16)';
+    ctx.lineWidth = 1.5;
+    for (const frac of [0.38, 0.72]) {
+      ctx.beginPath();
+      ctx.arc(c, c, (c - 4) * frac, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    const toRadar = (wx, wz) => [c + (wx - state.x) * pxPerM, c + (wz - state.z) * pxPerM];
+
+    // Draw remaining & cleared golden wind rings
+    const activeRingIdx = rings.find((r) => !r.cleared)?.index ?? -1;
+    for (const r of rings) {
+      const [rx, ry] = toRadar(r.x, r.z);
+      if (Math.hypot(rx - c, ry - c) > c - 4) continue;
+      if (r.cleared) {
+        ctx.fillStyle = 'rgba(86, 224, 149, 0.75)';
+        ctx.beginPath();
+        ctx.arc(rx, ry, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (r.index === activeRingIdx) {
+        const pulse = 7 + Math.sin(timeSec * 6) * 2.2;
+        ctx.strokeStyle = '#ffe580';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffd24d';
+        ctx.beginPath();
+        ctx.arc(rx, ry, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(245, 185, 66, 0.85)';
+        ctx.beginPath();
+        ctx.arc(rx, ry, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Draw mail drop barges (Sortie 2)
+    for (const d of drops) {
+      const [bx, by] = toRadar(d.x, d.z);
+      if (Math.hypot(bx - c, by - c) > c - 4) continue;
+      ctx.fillStyle = d.hit ? '#56e095' : '#5ee6e8';
+      ctx.fillRect(bx - 4, by - 4, 8, 8);
+    }
+
+    // Dashed bearing guide line to active objective (ring, barge, or RWY 35 THR)
+    if (activeTarget) {
+      const [tx, ty] = toRadar(activeTarget.x, activeTarget.z);
+      ctx.save();
+      ctx.strokeStyle = activeTarget.kind === 'runway' ? 'rgba(126, 242, 154, 0.85)' : 'rgba(255, 224, 120, 0.75)';
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(c, c);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Wind vector arrow indicator in upper-right rim
+    const wRad = (sortie.windDirDeg * Math.PI) / 180;
+    ctx.save();
+    ctx.translate(s - 34, 34);
+    ctx.fillStyle = 'rgba(8, 18, 32, 0.65)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.rotate(wRad);
+    ctx.strokeStyle = '#5ee6e8';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.lineTo(0, -8);
+    ctx.lineTo(-4, -3);
+    ctx.moveTo(0, -8);
+    ctx.lineTo(4, -3);
+    ctx.stroke();
+    ctx.restore();
+
+    // Player aircraft heading chevron at radar center
+    const hdgRad = -state.yaw;
     ctx.save();
     ctx.translate(c, c);
-    ctx.rotate(state.roll);
-    const pOff = -state.pitch * s * 0.72;
-    ctx.fillStyle = '#2570b8';
-    ctx.fillRect(-s, -s + pOff, s * 2, s);
-    ctx.fillStyle = '#8e5b2e';
-    ctx.fillRect(-s, pOff, s * 2, s);
-    ctx.strokeStyle = '#fffdf5';
-    ctx.lineWidth = 3;
+    ctx.rotate(hdgRad);
+    ctx.fillStyle = '#ff583d';
+    ctx.strokeStyle = '#fff9e6';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(-s, pOff);
-    ctx.lineTo(s, pOff);
-    ctx.stroke();
-    ctx.restore();
-
-    // Fixed wings reference
-    ctx.strokeStyle = '#ffe078';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(c - 32, c);
-    ctx.lineTo(c - 10, c);
-    ctx.lineTo(c - 10, c + 8);
-    ctx.moveTo(c + 32, c);
-    ctx.lineTo(c + 10, c);
-    ctx.lineTo(c + 10, c + 8);
-    ctx.stroke();
-    ctx.fillStyle = '#ffe078';
-    ctx.beginPath();
-    ctx.arc(c, c, 3.5, 0, Math.PI * 2);
+    ctx.moveTo(0, -13);
+    ctx.lineTo(9, 10);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(-9, 10);
+    ctx.closePath();
     ctx.fill();
+    ctx.stroke();
     ctx.restore();
 
-    // Brushed brass outer bezel ring
-    ctx.strokeStyle = '#e5b74e';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(c, c, c - 5, 0, Math.PI * 2);
-    ctx.stroke();
+    // Cardinal "N" badge at top rim
+    ctx.fillStyle = '#ffe58c';
+    ctx.font = 'bold 16px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText('N', c, 7);
+
+    ctx.restore();
   }
 
   drawReticle(state, cameraMode) {
-    const opacity = cameraMode === 'cockpit' ? 0.62 : 0.30;
+    const opacity = cameraMode === 'cockpit' ? 0.56 : 0.28;
     const rollDeg = (state.roll * 180) / Math.PI;
     const pitchPx = (state.pitch * 180) / Math.PI * 4.2;
     const parts = [];
@@ -319,19 +493,22 @@ export class FlightHUD {
       }
     }
     parts.push('</g>');
-    // Fixed subtle aircraft datum chevron
     parts.push(`<g transform="translate(640,360)" opacity="${opacity + 0.14}">`);
     parts.push(`<path d="M -22 0 L -8 0 L -4 6 L 0 0 L 4 6 L 8 0 L 22 0" fill="none" stroke="#ffd866" stroke-width="2.2" stroke-linecap="round"/>`);
     parts.push('</g>');
     this.el.reticle.innerHTML = parts.join('');
   }
 
-  update(screen, state, sortie, cameraMode, muted, activeTarget, wpScreen, rwyDistM, glideslopeDeg) {
-    // Toggle screen layers
+  update(screen, state, sortie, rings, drops, cameraMode, muted, activeTarget, wpScreen, rwyThreshDistM, glideslopeDeg, fxState, timeSec) {
     this.el.titleLayer.classList.toggle('hidden', screen !== 'start');
     this.el.playLayer.classList.toggle('hidden', screen === 'start');
     this.el.reticle.classList.toggle('hidden', screen !== 'play');
     this.el.debriefLayer.classList.toggle('hidden', screen !== 'end');
+
+    // Screen-space VFX overlays
+    this.el.fxBoost.style.opacity = screen === 'play' ? String(fxState.boostAlpha.toFixed(2)) : '0';
+    this.el.fxCloud.style.opacity = screen === 'play' ? String(fxState.cloudMist.toFixed(2)) : '0';
+    this.el.fxLightning.style.opacity = screen === 'play' ? String(fxState.lightningAlpha.toFixed(2)) : '0';
 
     if (screen === 'start') {
       this.el.sortiePicker.querySelectorAll('.sortie-chip').forEach((chip) => {
@@ -340,14 +517,12 @@ export class FlightHUD {
       return;
     }
 
-    // Active HUD numbers
     const hdgDeg = wrapDeg360((-state.yaw * 180) / Math.PI);
     this.el.hdgDeg.textContent = `${String(Math.round(hdgDeg)).padStart(3, '0')}°`;
     this.el.hdgCard.textContent = degToCardinal(hdgDeg);
 
-    // Scrolling heading ticks
     const tickHtml = [];
-    const span = 120; // visible degrees on tape
+    const span = 120;
     const startDeg = Math.floor((hdgDeg - span * 0.5) / 10) * 10;
     for (let d = startDeg; d <= hdgDeg + span * 0.5; d += 10) {
       const wrapped = wrapDeg360(d);
@@ -362,7 +537,6 @@ export class FlightHUD {
     }
     this.el.compassTicks.innerHTML = tickHtml.join('');
 
-    // Heading bug pointing to active ring / drop barge / runway
     if (activeTarget) {
       const bearRad = Math.atan2(-(activeTarget.x - state.x), -(activeTarget.z - state.z));
       const bearDeg = wrapDeg360((-bearRad * 180) / Math.PI);
@@ -386,9 +560,8 @@ export class FlightHUD {
 
     this.el.scoreVal.textContent = state.score.toLocaleString();
     this.el.comboVal.textContent = `×${state.combo}`;
-    const ringsTotal = sortie.ringCount;
     this.el.objLabel.textContent = 'RINGS';
-    this.el.objVal.textContent = `${state.ringsCleared}/${ringsTotal}`;
+    this.el.objVal.textContent = `${state.ringsCleared}/${sortie.ringCount}`;
     if (sortie.mode === 'drop') {
       this.el.dropRow.style.display = 'flex';
       this.el.dropVal.textContent = `${state.dropsHit}/${sortie.dropTargets.length}`;
@@ -411,38 +584,47 @@ export class FlightHUD {
     this.el.btnCam.textContent = `CAM: ${cameraMode.toUpperCase()}`;
     this.el.btnMute.textContent = muted ? 'MUTED' : 'SFX';
 
-    // Hide mini chase dial inside cockpit view where full 3D brass gauges fill the dash!
-    this.el.miniGauge.classList.toggle('hidden', cameraMode === 'cockpit');
+    // Show Tactical Archipelago Radar Minimap in BOTH Chase & Cockpit views (compact pill in cockpit)
+    this.el.miniGauge.classList.toggle('compact', cameraMode === 'cockpit');
+    this.drawMinimap(state, sortie, rings, drops, activeTarget, timeSec);
     if (cameraMode !== 'cockpit') {
-      this.drawMiniAttitude(state);
       this.el.miniBank.textContent = `${Math.round((state.roll * 180) / Math.PI)}°`;
       this.el.miniPitch.textContent = `${Math.round((state.pitch * 180) / Math.PI)}°`;
       const mins = Math.floor(state.elapsed / 60);
       const secs = Math.floor(state.elapsed % 60);
       this.el.miniTime.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-      this.el.miniState.textContent = state.onRunway ? 'RUNWAY' : state.boosting || state.boostTimer > 0 ? 'BOOST' : state.stallWarning ? 'STALL' : 'CRUISE';
+      this.el.miniState.textContent = state.onWater
+        ? 'WATER'
+        : state.onRunway
+          ? 'RUNWAY'
+          : state.boosting || state.boostTimer > 0
+            ? 'BOOST'
+            : state.stallWarning
+              ? 'STALL'
+              : 'CRUISE';
       this.el.miniState.className = `v ${state.stallWarning ? 'warn' : 'boost'}`;
     }
 
-    // Approach / PAPI Glideslope card
-    this.el.rwyDist.textContent = `${Math.round(rwyDistM)} M`;
+    // Unified RWY 35 THR (threshold) distance & PAPI Glideslope card
+    this.el.rwyDist.textContent = `${Math.round(rwyThreshDistM)} M`;
     const whiteCount = clamp(Math.round((glideslopeDeg - 1.5) / 1.1), 0, 4);
     const lamps = this.el.papiLights.children;
     for (let i = 0; i < 4; i++) {
       lamps[i].className = `papi-lamp ${i < whiteCount ? 'white' : 'red'}`;
     }
-    const slopeStatus = rwyDistM > 320
+    const slopeStatus = rwyThreshDistM > 320
       ? 'INBOUND'
       : glideslopeDeg < 2.2 ? 'TOO LOW' : glideslopeDeg > 4.4 ? 'HIGH' : 'ON PATH';
-    this.el.rwySlope.textContent = rwyDistM > 320
+    this.el.rwySlope.textContent = rwyThreshDistM > 320
       ? `HDG 347° · ${slopeStatus}`
       : `GLIDE -${glideslopeDeg.toFixed(1)}° · ${slopeStatus}`;
 
-    // Alert banner
+    // Alert / Bonus Banner
     let alertText = '';
     let alertInfo = false;
     if (state.lowAltWarning) alertText = 'PULL UP · LOW ALTITUDE';
     else if (state.stallWarning) alertText = 'STALL WARNING · ADD THROTTLE';
+    else if (state.bannerText) { alertText = state.bannerText; alertInfo = !state.bannerText.includes('GRAZE') && !state.bannerText.includes('HIT'); }
     else if (state.fuel < 20 && !state.ended) alertText = 'LOW FUEL · HARBOR BUOY TO REFUEL';
     else if (state.refueling) { alertText = 'REFUELING AT HARBOR BUOY'; alertInfo = true; }
     else if (state.paused) { alertText = 'PAUSED · PRESS P TO RESUME'; alertInfo = true; }
@@ -463,16 +645,16 @@ export class FlightHUD {
       this.el.wpBracket.classList.add('hidden');
     }
 
-    // Reticle SVG pitch ladder
     if (screen === 'play') this.drawReticle(state, cameraMode);
 
-    // Debrief card
     if (screen === 'end' && state.telemetry) {
       const t = state.telemetry;
       const isCrash = t.rating === 'CRASH' || t.rating === 'DITCH';
       this.el.debBadge.textContent = state.endBadge || t.rating;
       this.el.debBadge.classList.toggle('crash', isCrash);
       this.el.debTitle.textContent = state.endTitle || 'Sortie Complete';
+      this.el.debGrade.textContent = t.grade || (isCrash ? 'C' : 'A');
+      this.el.debGrade.classList.toggle('crash', isCrash);
       this.el.debReason.textContent = state.endReason || '';
       this.el.debGrid.innerHTML = [
         ['SCORE', t.score.toLocaleString()],

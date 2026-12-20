@@ -79,6 +79,14 @@ export function wrapAngle(rad) {
   return a - Math.PI;
 }
 
+/**
+ * Shortest-arc exponential angle damping safe across the +-PI seam.
+ */
+export function dampAngle(cur, target, lambda, dt) {
+  const delta = wrapAngle(target - cur);
+  return wrapAngle(cur + delta * (1 - Math.exp(-lambda * dt)));
+}
+
 export function wrapDeg360(deg) {
   const d = deg % 360;
   return d < 0 ? d + 360 : d;

@@ -348,36 +348,95 @@
   }
   .icon-btn:hover { background: var(--navy-strong); border-color: var(--gold-line); }
 
-  /* Lower-left mini brass flight instrument cluster (visible in chase view) */
+  /* Lower-left Tactical Archipelago Minimap + compact telemetry */
   .mini-gauge-wrap {
     position: absolute;
     left: 16px;
     bottom: 14px;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 10px 6px 7px;
+    gap: 10px;
+    padding: 7px 10px 7px 7px;
     border-color: var(--gold-line);
   }
-  #mini-attitude {
-    width: 68px;
-    height: 68px;
+  .mini-gauge-wrap.compact {
+    padding: 6px;
+  }
+  .mini-gauge-wrap.compact .mini-stats {
+    display: none;
+  }
+  #minimap-canvas {
+    width: 122px;
+    height: 122px;
     display: block;
     border-radius: 50%;
+    border: 2px solid rgba(245, 185, 66, 0.72);
+    box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.45), 0 0 12px rgba(245, 185, 66, 0.18);
   }
   .mini-stats {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-size: 11px;
   }
-  .mini-stats .row { display: flex; gap: 6px; justify-content: space-between; min-width: 90px; }
+  .mini-stats .row { display: flex; gap: 6px; justify-content: space-between; min-width: 92px; }
   .mini-stats .k { color: rgba(248, 242, 228, 0.62); font-size: 9px; letter-spacing: 0.1em; }
   .mini-stats .v { font-weight: 700; color: var(--cream); }
   .mini-stats .v.warn { color: var(--danger); }
   .mini-stats .v.boost { color: var(--gold-bright); }
+
+  /* Screen-space juice overlays (boost radial lines, cloud mist, distant storm flash) */
+  .fx-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 140ms ease;
+  }
+  #fx-boost {
+    background:
+      repeating-conic-gradient(from 0deg at 50% 50%,
+        rgba(255, 242, 194, 0.0) 0deg 8deg,
+        rgba(255, 236, 172, 0.12) 8deg 9.5deg,
+        rgba(255, 242, 194, 0.0) 9.5deg 18deg);
+    mask-image: radial-gradient(circle at 50% 50%, transparent 46%, #000 94%);
+    -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 46%, #000 94%);
+  }
+  #fx-cloud {
+    background: radial-gradient(circle at 50% 50%, rgba(255, 253, 248, 0.34), rgba(242, 248, 255, 0.62));
+  }
+  #fx-lightning {
+    background: radial-gradient(circle at 75% 18%, rgba(255, 244, 214, 0.42), rgba(255, 216, 150, 0.0) 62%);
+  }
+
+  .debrief-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .debrief-grade {
+    width: 54px;
+    height: 54px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 32px;
+    font-weight: 900;
+    color: #102032;
+    background: linear-gradient(180deg, #ffe799 0%, #e5a332 100%);
+    box-shadow: 0 4px 16px rgba(245, 185, 66, 0.42);
+    flex-shrink: 0;
+  }
+  .debrief-grade.crash {
+    color: #fff;
+    background: linear-gradient(180deg, #ff6c5f 0%, #b82b20 100%);
+    box-shadow: 0 4px 16px rgba(255, 93, 85, 0.42);
+  }
 
   /* Bottom center subtle controls hint */
   .controls-bar {

@@ -4,6 +4,7 @@
  */
 import * as THREE from '../vendor/three.module.min.js';
 import { createSoftParticleTexture } from './textures.js';
+import { createKelvinWakeMaterial } from './shaders.js';
 import { WATER_LEVEL } from './config.js';
 
 function createRibbon(maxPts, colorHex) {
@@ -63,7 +64,7 @@ export class FlightVFX {
     const puffGeom = new THREE.PlaneGeometry(1, 1);
 
     // Pre-allocate modest sprite pool for smooth SwiftShader frame rate
-    for (let i = 0; i < 85; i++) {
+    for (let i = 0; i < 110; i++) {
       const m = new THREE.Mesh(
         puffGeom,
         new THREE.MeshBasicMaterial({
@@ -78,6 +79,15 @@ export class FlightVFX {
       this.group.add(m);
       this.pool.push({ mesh: m, active: false, life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, size: 1, grow: 1 });
     }
+
+    // Seaplane Kelvin V-wake ribbon shown when skimming or planing on water
+    this.pontoonWakeMat = createKelvinWakeMaterial();
+    const pWakeG = new THREE.PlaneGeometry(16, 44, 1, 1);
+    pWakeG.rotateX(-Math.PI * 0.5);
+    pWakeG.translate(0, 0, 22);
+    this.pontoonWake = new THREE.Mesh(pWakeG, this.pontoonWakeMat);
+    this.pontoonWake.visible = false;
+    this.group.add(this.pontoonWake);
 
     // Rain streak lines for Golden Squall sortie
     const rainCount = 260;
@@ -159,6 +169,23 @@ export class FlightVFX {
     }
   }
 
+  burstSparks(x, y, z) {
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 8 + Math.random() * 18;
+      this.spawnPuff(
+        x, y, z,
+        Math.cos(a) * spd,
+        5 + Math.random() * 12,
+        Math.sin(a) * spd,
+        1.4,
+        1.2,
+        0.55,
+        i % 2 === 0 ? '#ffe57f' : '#ff7b2e'
+      );
+    }
+  }
+
   burstCrash(x, y, z, water = false) {
     for (let i = 0; i < 20; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -189,12 +216,37 @@ export class FlightVFX {
     this.leftRibbon.mesh.material.opacity = state.boostTimer > 0 ? 0.62 : 0.36;
     this.rightRibbon.mesh.material.opacity = this.leftRibbon.mesh.material.opacity;
 
-    // Damage smoke or low-altitude sea wake spray
-    if (state.hull < 55 && !state.ended && Math.random() < dt * 14) {
-      this.spawnPuff(state.x, state.y, state.z, (Math.random() - 0.5) * 2, 2.2, (Math.random() - 0.5) * 2, 1.8, 5.2, 0.9, state.hull < 30 ? '#3a3a40' : '#b8b8be');
+    // Progressive hull damage smoke (white steam < 60%, dark charcoal < 30%)
+    if (state.hull < 60 && !state.ended && Math.random() < dt * (state.hull < 30 ? 22 : 12)) {
+      const dark = state.hull < 30;
+      this.spawnPuff(
+        state.x, state.y, state.z,
+        (Math.random() - 0.5) * 2.5,
+        dark ? 3.2 : 2.0,
+        (Math.random() - 0.5) * 2.5,
+        dark ? 2.2 : 1.5,
+        dark ? 6.8 : 4.5,
+        dark ? 1.05 : 0.78,
+        dark ? '#2d2d34' : '#d6d8df'
+      );
     }
-    if (state.y < WATER_LEVEL + 9 && !state.onRunway && !state.ended && Math.random() < dt * 24) {
-      this.spawnPuff(state.x + (Math.random() - 0.5) * 4, WATER_LEVEL + 0.6, state.z, (Math.random() - 0.5) * 5, 3.2, (Math.random() - 0.5) * 5, 2.6, 5.5, 0.65, '#f2fbff');
+
+    // Twin pontoon bow-spray & Kelvin V-wake when skimming low or floating/planing on water
+    const skimming = !state.onRunway && !state.ended && (state.onWater || state.y < WATER_LEVEL + 9);
+    this.pontoonWake.visible = skimming && state.speed > 6;
+    if (this.pontoonWake.visible) {
+      this.pontoonWakeMat.uniforms.uTime.value = timeSec;
+      const proximity = state.onWater ? 1.0 : Math.max(0, 1 - (state.y - WATER_LEVEL) / 9);
+      this.pontoonWakeMat.uniforms.uOpacity.value = 0.85 * proximity;
+      this.pontoonWake.position.set(state.x, WATER_LEVEL + 0.35, state.z);
+      this.pontoonWake.rotation.y = state.yaw;
+      if (Math.random() < dt * (state.onWater ? 34 : 20)) {
+        for (const side of [-1.7, 1.7]) {
+          const sx = state.x + Math.cos(state.yaw) * side;
+          const sz = state.z - Math.sin(state.yaw) * side;
+          this.spawnPuff(sx, WATER_LEVEL + 0.5, sz, (Math.random() - 0.5) * 4.5, 3.6 + Math.random() * 2.5, (Math.random() - 0.5) * 4.5, 2.2, 5.4, 0.58, '#f4fcff');
+        }
+      }
     }
 
     // Update active puff particles & billboard toward camera
