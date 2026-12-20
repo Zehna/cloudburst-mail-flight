@@ -148,7 +148,7 @@ export function stepFlight(state, input, sortie, rings, drops, colliders, dt, ti
     : 0;
   const geDragFactor = 1 - state.groundEffect * 0.18;
   const surfaceDrag = state.onWater ? 0.012 * state.speed * state.speed : 0;
-  const brakeDrag = state.braking && grounded ? 19.5 : 0;
+  const brakeDrag = state.braking ? (grounded ? 19.5 : 8.5) : 0;
   const airDrag = 0.0045 * state.speed * state.speed * geDragFactor;
   const energyGravity = -Math.sin(state.pitch) * 14.5;
   const boostPush = state.boostTimer > 0 ? 18.5 : 0;

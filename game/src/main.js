@@ -22,8 +22,21 @@ const canvas = document.getElementById('game');
 const hudRoot = document.getElementById('hud');
 const statusEl = document.getElementById('status');
 
+// Detect software WebGL rasterizers (SwiftShader/llvmpipe) to optimize interactive play FPS
+// while preserving crisp full 1280x720 quality during deterministic ?shot= captures!
+function detectSoftwareRenderer(gl) {
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
+    return /swiftshader|llvmpipe|software|mesa/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const isSoftwareGL = !shotParam && detectSoftwareRenderer(renderer.getContext());
+renderer.setPixelRatio(isSoftwareGL ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
@@ -38,7 +51,7 @@ const hemiLight = new THREE.HemisphereLight('#98d2ff', '#4e6f56', 1.15);
 scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight('#fff2cf', 3.1);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.mapSize.set(isSoftwareGL ? 512 : 1024, isSoftwareGL ? 512 : 1024);
 sunLight.shadow.camera.near = 20;
 sunLight.shadow.camera.far = 650;
 sunLight.shadow.camera.left = -190;
@@ -67,10 +80,11 @@ function buildProceduralEnvMap(preset) {
   );
   envScene.add(envSky);
 
-  // Luminous turquoise ocean bounce disc on lower hemisphere so metal undersides glow warmly
+  // Subtle warm-azure ocean bounce on lower hemisphere (avoids mint tint on wing undersides!)
+  const bounceCol = new THREE.Color(preset.waterDeep).lerp(new THREE.Color('#7a8ea0'), 0.45);
   const oceanBounce = new THREE.Mesh(
     new THREE.CircleGeometry(48, 24),
-    new THREE.MeshBasicMaterial({ color: preset.waterShallow, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: bounceCol, side: THREE.DoubleSide })
   );
   oceanBounce.rotation.x = -Math.PI * 0.5;
   oceanBounce.position.y = -4;
@@ -115,10 +129,11 @@ const camBlend = { active: false, t: 1, dur: 0.32, startPos: new THREE.Vector3()
 // Screen-space atmospheric FX state
 const fxState = { boostAlpha: 0, cloudMist: 0, lightningAlpha: 0 };
 
-// Input state (keyboard + optional mouse-drag virtual yoke)
+// Input state (keyboard + optional mouse-drag virtual yoke + double-tap R guard)
 const keys = new Set();
 const pointerDrag = { active: false, x: 0, y: 0, pitch: 0, roll: 0 };
 const inputState = { pitch: 0, roll: 0, yaw: 0, throttleDelta: 0, boost: false, brake: false, dropParcel: false };
+let lastResetTapAt = 0;
 
 function announce(msg) {
   statusEl.textContent = msg;
@@ -211,9 +226,23 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyC') cycleCamera();
   if (e.code === 'KeyM') audio.setMuted(!audio.muted);
-  if (e.code === 'KeyR' && screen !== 'start') loadSortie(sortieIndex, true);
+  if (e.code === 'KeyR' && screen === 'end') {
+    loadSortie(sortieIndex, true);
+  } else if (e.code === 'KeyR' && screen === 'play') {
+    const nowMs = performance.now();
+    if (nowMs - lastResetTapAt < 1500) {
+      lastResetTapAt = 0;
+      loadSortie(sortieIndex, true);
+    } else {
+      lastResetTapAt = nowMs;
+      state.bannerText = 'PRESS R AGAIN TO RESTART SORTIE';
+      state.bannerTimer = 1.6;
+    }
+  }
   if (e.code === 'KeyP' && screen === 'play') state.paused = !state.paused;
-  if ((e.code === 'KeyF' || e.code === 'Enter') && screen === 'play' && !state.ended) {
+  if (e.code === 'Enter' && screen === 'end') {
+    loadSortie(sortieIndex, true);
+  } else if ((e.code === 'KeyF' || e.code === 'Enter') && screen === 'play' && !state.ended) {
     inputState.dropParcel = true;
   }
   if (e.code === 'Digit1') loadSortie(0, screen === 'play');
@@ -263,8 +292,8 @@ function readInputs() {
   inputState.roll = clamp(roll + pointerDrag.roll, -1, 1);
   inputState.yaw = yaw;
   inputState.throttleDelta = throttleDelta;
-  inputState.boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('Space');
-  inputState.brake = keys.has('KeyB');
+  inputState.boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  inputState.brake = keys.has('Space') || keys.has('KeyB');
 }
 
 /** Single-source threshold coordinates & distance shared by 3D waypoint & lower-right PAPI card. */

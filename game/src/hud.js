@@ -208,7 +208,7 @@ export class FlightHUD {
 
         <!-- Lower-center compact key hint -->
         <div id="controls-bar" class="controls-bar glass-pill">
-          <kbd>W/S</kbd> Pitch · <kbd>A/D</kbd> Bank · <kbd>Q/E</kbd> Rudder · <kbd>Shift</kbd> Boost · <kbd>C</kbd> Cam · <kbd>F</kbd> Drop · <kbd>R</kbd> Reset
+          <kbd>W/S</kbd> Pitch · <kbd>A/D</kbd> Bank · <kbd>Q/E</kbd> Yaw · <kbd>Shift</kbd> Boost · <kbd>Space</kbd> Flaps/Brake · <kbd>C</kbd> Cam · <kbd>F</kbd> Drop · <kbd>R</kbd> Reset
         </div>
 
         <!-- Lower-right Runway / PAPI Glideslope Card (unified THR threshold distance!) -->
@@ -552,8 +552,10 @@ export class FlightHUD {
     const vsiFpm = Math.round(state.vy * 196.85);
     this.el.sortieLabel.textContent = `${sortie.code} · ${sortie.title.toUpperCase()}`;
     this.el.spdKt.textContent = String(spdKt);
-    this.el.thrPct.textContent = state.boosting ? 'BOOST!' : `THR ${Math.round(state.throttle * 100)}%`;
+    this.el.spdKt.style.color = state.stallWarning ? '#ff6958' : '#ffffff';
+    this.el.thrPct.textContent = state.boosting ? 'BOOST!' : state.braking ? 'FLAPS/BRK' : `THR ${Math.round(state.throttle * 100)}%`;
     this.el.altM.textContent = String(altM);
+    this.el.altM.style.color = state.lowAltWarning ? '#ff6958' : '#ffffff';
     this.el.altFt.textContent = `${altFt} FT`;
     this.el.vsiVal.textContent = `${vsiFpm >= 0 ? '+' : ''}${vsiFpm} FPM`;
     this.el.windVal.textContent = `${sortie.windSpeedKt}KT`;

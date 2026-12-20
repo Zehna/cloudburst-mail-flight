@@ -5,12 +5,12 @@
  */
 import * as THREE from '../vendor/three.module.min.js';
 import {
+  createBrassDashTextures,
   createDialTexture,
-  createFuselageBumpTexture,
-  createFuselageTexture,
+  createFuselageTextures,
   createPropBlurTexture,
-  createWingBumpTexture,
-  createWingTexture,
+  createWingTextures,
+  createWingUndersideTexture,
 } from './textures.js';
 import { wrapDeg360 } from './random.js';
 
@@ -92,50 +92,65 @@ export function createAircraft() {
   const root = new THREE.Group();
   root.name = 'KestrelM4Biplane';
 
-  const fuselageTex = createFuselageTexture();
-  const fuselageBump = createFuselageBumpTexture();
-  const wingTex = createWingTexture();
-  const wingBump = createWingBumpTexture();
+  const fusePair = createFuselageTextures();
+  const wingPair = createWingTextures();
+  const wingUnderTex = createWingUndersideTexture();
+  const dashPair = createBrassDashTextures();
   const blurTex = createPropBlurTexture();
 
   const matFuselage = new THREE.MeshStandardMaterial({
-    map: fuselageTex,
-    bumpMap: fuselageBump,
-    bumpScale: 0.035,
-    roughness: 0.34,
-    metalness: 0.24,
+    map: fusePair.map,
+    bumpMap: fusePair.bumpMap,
+    bumpScale: 0.08,
+    roughness: 0.36,
+    metalness: 0.28,
+    envMapIntensity: 1.0,
   });
   const matWing = new THREE.MeshStandardMaterial({
-    map: wingTex,
-    bumpMap: wingBump,
-    bumpScale: 0.025,
-    roughness: 0.44,
-    metalness: 0.12,
+    map: wingPair.map,
+    bumpMap: wingPair.bumpMap,
+    bumpScale: 0.04,
+    roughness: 0.56,
+    metalness: 0.06,
+    envMapIntensity: 0.45,
+  });
+  const matWingUnder = new THREE.MeshStandardMaterial({
+    map: wingUnderTex,
+    bumpMap: wingPair.bumpMap,
+    bumpScale: 0.04,
+    roughness: 0.72,
+    metalness: 0.04,
+    envMapIntensity: 0.28,
   });
   const matVermilion = new THREE.MeshStandardMaterial({
     color: '#d93f2b',
-    roughness: 0.28,
-    metalness: 0.28,
+    roughness: 0.32,
+    metalness: 0.26,
+    envMapIntensity: 0.85,
   });
   const matCream = new THREE.MeshStandardMaterial({
     color: '#f5ebd6',
-    roughness: 0.42,
-    metalness: 0.10,
+    roughness: 0.52,
+    metalness: 0.06,
+    envMapIntensity: 0.45,
   });
   const matWood = new THREE.MeshStandardMaterial({
     color: '#7e4e2a',
-    roughness: 0.48,
-    metalness: 0.08,
+    roughness: 0.56,
+    metalness: 0.04,
+    envMapIntensity: 0.35,
   });
   const matBrass = new THREE.MeshStandardMaterial({
     color: '#e0b04e',
     roughness: 0.24,
-    metalness: 0.86,
+    metalness: 0.84,
+    envMapIntensity: 1.0,
   });
   const matSteel = new THREE.MeshStandardMaterial({
     color: '#7a8592',
     roughness: 0.26,
     metalness: 0.84,
+    envMapIntensity: 0.95,
   });
   const matDark = new THREE.MeshStandardMaterial({
     color: '#22262e',
@@ -246,12 +261,18 @@ export function createAircraft() {
   propGroup.add(blurDisc);
   root.add(propGroup);
 
-  // ── Biplane Airfoil Wings (High parasol-stagger upper wing: <= 8% brow in open cockpit view!) ──
+  // ── Biplane Airfoil Wings (High parasol-stagger upper wing: <= 7% cream-red ribbed brow in cockpit!) ──
   const upperWing = new THREE.Mesh(createAirfoilGeometry(11.4, 1.56, 0.20), matWing);
   upperWing.position.set(0, 2.56, -0.96);
   upperWing.castShadow = true;
   upperWing.receiveShadow = true;
   root.add(upperWing);
+
+  // Cream-and-vermilion ribbed underside skin so cockpit brow shows painted linen (never mint cyan!)
+  const upperWingUnder = new THREE.Mesh(new THREE.PlaneGeometry(11.2, 1.52), matWingUnder);
+  upperWingUnder.rotation.x = Math.PI * 0.5;
+  upperWingUnder.position.set(0, 2.48, -0.96);
+  root.add(upperWingUnder);
 
   const lowerWing = new THREE.Mesh(createAirfoilGeometry(9.8, 1.62, 0.22), matWing);
   lowerWing.position.set(0, -0.45, -0.52);
@@ -483,7 +504,14 @@ export function createAircraft() {
 
   const dashBoard = new THREE.Mesh(
     new THREE.BoxGeometry(1.22, 0.42, 0.09),
-    new THREE.MeshStandardMaterial({ color: '#452817', roughness: 0.52, metalness: 0.14 })
+    new THREE.MeshStandardMaterial({
+      map: dashPair.map,
+      bumpMap: dashPair.bumpMap,
+      bumpScale: 0.015,
+      roughness: 0.46,
+      metalness: 0.28,
+      envMapIntensity: 0.85,
+    })
   );
   cockpitPanel.add(dashBoard);
 
@@ -537,21 +565,23 @@ export function createAircraft() {
   lampFuel.position.set(0.07, -0.112, 0.056);
   cockpitPanel.add(lampFuel);
 
-  // Moving wooden throttle lever with brass quadrant gate on far left
-  const quadGate = new THREE.Mesh(
-    new THREE.TorusGeometry(0.11, 0.012, 6, 14, Math.PI * 0.7),
-    matBrass
+  // Clean vertical bronze throttle quadrant housing flush at left sill (zero stray curved clip!)
+  const quadHousing = new THREE.Mesh(
+    new THREE.BoxGeometry(0.055, 0.22, 0.14),
+    new THREE.MeshStandardMaterial({ color: '#2b241c', roughness: 0.42, metalness: 0.72, envMapIntensity: 0.8 })
   );
-  quadGate.position.set(-0.56, -0.12, 0.14);
-  quadGate.rotation.set(0, Math.PI * 0.5, 0.2);
-  cockpitPanel.add(quadGate);
+  quadHousing.position.set(-0.62, -0.10, 0.12);
+  cockpitPanel.add(quadHousing);
+  const quadRim = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.018, 0.15), matBrass);
+  quadRim.position.set(-0.62, 0.01, 0.12);
+  cockpitPanel.add(quadRim);
 
   const throttlePivot = new THREE.Group();
-  throttlePivot.position.set(-0.56, -0.16, 0.14);
-  const thrShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6), matSteel);
+  throttlePivot.position.set(-0.62, -0.15, 0.12);
+  const thrShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.24, 6), matSteel);
   thrShaft.position.y = 0.12;
   throttlePivot.add(thrShaft);
-  const thrKnob = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 10), matVermilion);
+  const thrKnob = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), matVermilion);
   thrKnob.position.y = 0.24;
   throttlePivot.add(thrKnob);
   cockpitPanel.add(throttlePivot);

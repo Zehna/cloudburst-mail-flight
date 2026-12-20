@@ -1,0 +1,821 @@
+/**
+ * Precision Modular 3D World Asset Kit for Cloudburst Mail (v6 Production Asset Bible).
+ * Builds every landmark, building, tree, palm, grass clump, pier, boat, sea arch, and ring
+ * to real-world proportions relative to the 11.4m float biplane, enforcing matte Ghibli
+ * roughness/flatShading rules (zero glossy plastic balloons).
+ */
+import * as THREE from '../vendor/three.module.min.js';
+import { FUEL_BUOY, SEA_ARCH, WATER_LEVEL } from './config.js';
+import {
+  createBargeTargetTexture,
+  createCliffStrataTextures,
+  createLighthouseTexture,
+  createVillageTextures,
+} from './textures.js';
+import { createBeaconBeamMaterial } from './shaders.js';
+
+/**
+ * Shared correlated PBR material kit adhering strictly to the v6 3x3 Atlas contract.
+ */
+export function createSharedPbrMaterials() {
+  const cliffTex = createCliffStrataTextures();
+  const villageTex = createVillageTextures();
+
+  return {
+    cliff: new THREE.MeshStandardMaterial({
+      map: cliffTex.map,
+      bumpMap: cliffTex.bumpMap,
+      bumpScale: 0.45,
+      roughness: 0.94,
+      metalness: 0.0,
+      flatShading: true,
+      envMapIntensity: 0.25,
+    }),
+    stucco: new THREE.MeshStandardMaterial({
+      map: villageTex.stuccoMap,
+      bumpMap: villageTex.stuccoBump,
+      bumpScale: 0.22,
+      roughness: 0.90,
+      metalness: 0.0,
+      envMapIntensity: 0.28,
+    }),
+    roof: new THREE.MeshStandardMaterial({
+      map: villageTex.roofMap,
+      bumpMap: villageTex.roofBump,
+      bumpScale: 0.40,
+      roughness: 0.84,
+      metalness: 0.0,
+      envMapIntensity: 0.30,
+    }),
+    wood: new THREE.MeshStandardMaterial({
+      map: villageTex.woodMap,
+      bumpMap: villageTex.woodBump,
+      bumpScale: 0.32,
+      roughness: 0.88,
+      metalness: 0.0,
+      envMapIntensity: 0.28,
+    }),
+    roofTeal: new THREE.MeshStandardMaterial({
+      color: '#2b7a7e',
+      bumpMap: villageTex.roofBump,
+      bumpScale: 0.20,
+      roughness: 0.44,
+      metalness: 0.36,
+      envMapIntensity: 0.65,
+    }),
+    iron: new THREE.MeshStandardMaterial({
+      color: '#2d3744',
+      roughness: 0.45,
+      metalness: 0.68,
+      envMapIntensity: 0.75,
+    }),
+    brass: new THREE.MeshStandardMaterial({
+      color: '#dfb04c',
+      roughness: 0.26,
+      metalness: 0.84,
+      envMapIntensity: 1.0,
+    }),
+    barrel: new THREE.MeshStandardMaterial({
+      color: '#dc4432',
+      roughness: 0.38,
+      metalness: 0.42,
+      envMapIntensity: 0.65,
+    }),
+    // Strictly MATTE faceted Ghibli foliage palette (kills marble/balloon specular!)
+    foliage: [
+      new THREE.MeshStandardMaterial({ color: '#478f46', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.24 }),
+      new THREE.MeshStandardMaterial({ color: '#6ba84a', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.24 }),
+      new THREE.MeshStandardMaterial({ color: '#35733e', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 }),
+      new THREE.MeshStandardMaterial({ color: '#589c48', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.24 }),
+    ],
+    palmFrond: new THREE.MeshStandardMaterial({
+      color: '#3c8e45',
+      roughness: 0.93,
+      metalness: 0.0,
+      flatShading: true,
+      envMapIntensity: 0.22,
+      side: THREE.DoubleSide,
+    }),
+    coconut: new THREE.MeshStandardMaterial({ color: '#5e3d24', roughness: 0.92, metalness: 0.0, envMapIntensity: 0.20 }),
+  };
+}
+
+/**
+ * Asset 02: Beacon Bluff Coastal Lighthouse — octagonal stone base, exterior stairs,
+ * banded masonry shaft, iron gallery railing, mullioned lantern, copper dome, & twin beams.
+ */
+export function buildCoastalLighthouseAsset(mats) {
+  const lhGroup = new THREE.Group();
+
+  // Octagonal battered stone foundation plinth
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(8.4, 11.4, 5.4, 8), mats.cliff);
+  plinth.position.y = 1.6;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  lhGroup.add(plinth);
+
+  // Exterior stone steps climbing up to entry doorway
+  for (let s = 0; s < 5; s++) {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.9, 1.5), mats.cliff);
+    step.position.set(-7.6 - s * 0.45, 3.8 - s * 0.72, 4.2 + s * 1.15);
+    step.rotation.y = 0.35;
+    step.receiveShadow = true;
+    lhGroup.add(step);
+  }
+  const entryDoor = new THREE.Mesh(new THREE.BoxGeometry(2.1, 3.6, 0.6), mats.wood);
+  entryDoor.position.set(-5.8, 6.2, 3.4);
+  entryDoor.rotation.y = -0.55;
+  lhGroup.add(entryDoor);
+
+  // Tapered banded masonry tower
+  const tower = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.4, 6.9, 34, 18),
+    new THREE.MeshStandardMaterial({
+      map: createLighthouseTexture(),
+      bumpMap: mats.stucco.bumpMap,
+      bumpScale: 0.24,
+      roughness: 0.76,
+      metalness: 0.02,
+      envMapIntensity: 0.35,
+    })
+  );
+  tower.position.y = 20.6;
+  tower.castShadow = true;
+  tower.receiveShadow = true;
+  lhGroup.add(tower);
+
+  // Corbelled iron gallery deck + vertical balusters + top rail
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(6.1, 5.5, 1.4, 16), mats.iron);
+  deck.position.y = 37.8;
+  lhGroup.add(deck);
+  const railRing = new THREE.Mesh(new THREE.TorusGeometry(5.85, 0.14, 6, 20), mats.iron);
+  railRing.rotation.x = Math.PI * 0.5;
+  railRing.position.y = 39.6;
+  lhGroup.add(railRing);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.7, 5), mats.iron);
+    post.position.set(Math.cos(a) * 5.85, 38.8, Math.sin(a) * 5.85);
+    lhGroup.add(post);
+  }
+
+  // Mullioned lantern room + glowing Fresnel core
+  const lantern = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.6, 3.6, 5.0, 14),
+    new THREE.MeshBasicMaterial({ color: '#ffe59c' })
+  );
+  lantern.position.y = 41.2;
+  lhGroup.add(lantern);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const mul = new THREE.Mesh(new THREE.BoxGeometry(0.24, 5.2, 0.24), mats.iron);
+    mul.position.set(Math.cos(a) * 3.72, 41.2, Math.sin(a) * 3.72);
+    lhGroup.add(mul);
+  }
+
+  // Crimson cupola dome + brass weather finial
+  const dome = new THREE.Mesh(
+    new THREE.ConeGeometry(4.8, 4.4, 14),
+    new THREE.MeshStandardMaterial({ color: '#c83929', roughness: 0.36, metalness: 0.38, envMapIntensity: 0.72 })
+  );
+  dome.position.y = 45.8;
+  lhGroup.add(dome);
+  const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 2.8, 6), mats.brass);
+  finial.position.y = 49.0;
+  lhGroup.add(finial);
+
+  // Twin rotating volumetric amber beams
+  const beamPivot = new THREE.Group();
+  beamPivot.position.y = 41.2;
+  const beamMat = createBeaconBeamMaterial();
+  for (const dir of [-1, 1]) {
+    const beamG = new THREE.ConeGeometry(13, 86, 16, 1, true);
+    beamG.translate(0, -43, 0);
+    beamG.rotateZ(dir * Math.PI * 0.5);
+    beamPivot.add(new THREE.Mesh(beamG, beamMat));
+  }
+  lhGroup.add(beamPivot);
+
+  return { group: lhGroup, beamPivot };
+}
+
+/**
+ * Asset 03a: Seaplane Hangar — stone footing, timber-braced stucco walls, sliding doors ajar,
+ * arched corrugated teal roof with rib seams & ridge ventilator.
+ */
+export function buildSeaplaneHangarAsset(mats) {
+  const hangar = new THREE.Group();
+
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(21.2, 1.4, 23.2), mats.cliff);
+  plinth.position.y = 0.2;
+  plinth.receiveShadow = true;
+  hangar.add(plinth);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(20, 9.5, 22), mats.stucco);
+  body.position.y = 5.2;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  hangar.add(body);
+
+  // Recessed dark hangar bay opening + sliding wooden doors pushed open on tracks
+  const bay = new THREE.Mesh(
+    new THREE.BoxGeometry(0.4, 7.2, 14.5),
+    new THREE.MeshStandardMaterial({ color: '#1a2330', roughness: 0.94 })
+  );
+  bay.position.set(-10.05, 4.1, 0);
+  hangar.add(bay);
+  for (const dz of [-8.8, 8.8]) {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.45, 7.4, 3.8), mats.wood);
+    door.position.set(-10.25, 4.2, dz);
+    hangar.add(door);
+  }
+  // Timber fascia header beam above hangar door
+  const header = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.2, 22.4), mats.wood);
+  header.position.set(-10.1, 8.6, 0);
+  hangar.add(header);
+
+  // Corrugated arched teal roof + ridge vent cap
+  const roof = new THREE.Mesh(new THREE.CylinderGeometry(12.6, 12.6, 24.4, 16, 1, false, 0, Math.PI), mats.roofTeal);
+  roof.rotation.set(Math.PI * 0.5, 0, Math.PI * 0.5);
+  roof.scale.set(1, 1, 0.36);
+  roof.position.y = 10.0;
+  roof.castShadow = true;
+  hangar.add(roof);
+
+  const vent = new THREE.Mesh(new THREE.BoxGeometry(16, 1.2, 2.2), mats.iron);
+  vent.position.y = 14.7;
+  hangar.add(vent);
+
+  return hangar;
+}
+
+/**
+ * Asset 03b: Beacon Bluff Control Tower — battered stone base, exterior stairwell,
+ * mullioned IBL glass cab with glowing interior desk, teal hip roof, & radar mast.
+ */
+export function buildControlTowerAsset(mats) {
+  const tower = new THREE.Group();
+
+  const base = new THREE.Mesh(new THREE.BoxGeometry(9.0, 2.6, 9.0), mats.cliff);
+  base.position.y = 0.7;
+  base.receiveShadow = true;
+  tower.add(base);
+
+  const stem = new THREE.Mesh(new THREE.BoxGeometry(7.2, 15.2, 7.2), mats.stucco);
+  stem.position.y = 8.4;
+  stem.castShadow = true;
+  stem.receiveShadow = true;
+  tower.add(stem);
+
+  // Exterior wooden timber staircase leaning up the side of the tower
+  const stair = new THREE.Mesh(new THREE.BoxGeometry(1.4, 12.5, 0.6), mats.wood);
+  stair.position.set(4.1, 7.2, 0.8);
+  stair.rotation.x = 0.28;
+  tower.add(stair);
+
+  // Wraparound reflective control cab + corner mullions
+  const cab = new THREE.Mesh(
+    new THREE.BoxGeometry(9.6, 4.2, 9.6),
+    new THREE.MeshStandardMaterial({
+      color: '#76cce8',
+      roughness: 0.16,
+      metalness: 0.72,
+      emissive: '#ffce7a',
+      emissiveIntensity: 0.26,
+      envMapIntensity: 0.95,
+    })
+  );
+  cab.position.y = 17.8;
+  tower.add(cab);
+  for (const cx of [-4.8, 4.8]) {
+    for (const cz of [-4.8, 4.8]) {
+      const mul = new THREE.Mesh(new THREE.BoxGeometry(0.38, 4.4, 0.38), mats.iron);
+      mul.position.set(cx, 17.8, cz);
+      tower.add(mul);
+    }
+  }
+
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(8.2, 3.6, 4), mats.roofTeal);
+  roof.rotation.y = Math.PI * 0.25;
+  roof.position.y = 21.8;
+  roof.castShadow = true;
+  tower.add(roof);
+
+  // Top weather/radar antenna crossbar
+  const radarPivot = new THREE.Group();
+  radarPivot.position.y = 24.4;
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.20, 2.6, 6), mats.iron);
+  radarPivot.add(mast);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.35, 0.35), mats.brass);
+  bar.position.y = 1.2;
+  radarPivot.add(bar);
+  tower.add(radarPivot);
+
+  return { group: tower, radarPivot };
+}
+
+/**
+ * Asset 04: Grounded Terracotta Coastal Cottage — stone base, stucco walls, ribbed terracotta roof
+ * with timber rafters, brick chimney, coastal shutters, porch overhang, fence, & matte shrubs.
+ */
+export function buildTerracottaCottageAsset(scale, mats, variant = 0) {
+  const g = new THREE.Group();
+
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(10.8, 3.2, 9.0), mats.cliff);
+  plinth.position.y = 0.1;
+  plinth.receiveShadow = true;
+  plinth.castShadow = true;
+  g.add(plinth);
+
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(9.6, 5.2, 7.6), mats.stucco);
+  wall.position.y = 4.0;
+  wall.castShadow = true;
+  wall.receiveShadow = true;
+  g.add(wall);
+
+  // Ribbed terracotta hip roof + timber eaves fascia
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(7.7, 3.8, 4), mats.roof);
+  roof.rotation.y = Math.PI * 0.25;
+  roof.scale.set(1.16, 1.0, 0.96);
+  roof.position.y = 8.4;
+  roof.castShadow = true;
+  g.add(roof);
+
+  // Brick chimney pot poking through roof slope
+  const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.3, 3.0, 1.3), mats.roof);
+  chimney.position.set(variant % 2 === 0 ? 2.4 : -2.4, 8.8, -1.4);
+  chimney.castShadow = true;
+  g.add(chimney);
+
+  // Glowing warm windows framed by painted coastal shutters
+  const winMat = new THREE.MeshBasicMaterial({ color: '#ffe39e' });
+  const shutterMat = new THREE.MeshStandardMaterial({
+    color: variant % 2 === 0 ? '#2b7a7e' : '#c64b34',
+    roughness: 0.85,
+    envMapIntensity: 0.25,
+  });
+  for (const wx of [-2.5, 2.5]) {
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.6), winMat);
+    w.position.set(wx, 4.3, 3.86);
+    g.add(w);
+    for (const side of [-0.92, 0.92]) {
+      const sh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.7, 0.14), shutterMat);
+      sh.position.set(wx + side, 4.3, 3.86);
+      g.add(sh);
+    }
+  }
+
+  // Timber entry door + small porch canopy
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.7, 0.22), mats.wood);
+  door.position.set(0, 2.9, 3.86);
+  g.add(door);
+  const porch = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.24, 1.6), mats.roof);
+  porch.position.set(0, 4.5, 4.5);
+  porch.rotation.x = 0.22;
+  g.add(porch);
+
+  // Grounding faceted MATTE shrubs + short wooden rail fence
+  const bushG = new THREE.IcosahedronGeometry(1.3, 1);
+  for (const [bx, bz, fi] of [[-5.5, 3.4, 0], [5.4, 2.8, 1], [-4.8, -3.9, 2], [4.9, -3.4, 3]]) {
+    const b = new THREE.Mesh(bushG, mats.foliage[fi]);
+    b.position.set(bx, 1.5, bz);
+    b.scale.set(1.15, 0.82, 1.05);
+    g.add(b);
+  }
+  const fence = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.52, 0.24), mats.wood);
+  fence.position.set(0, 1.8, 5.2);
+  g.add(fence);
+
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/**
+ * Asset 05: Faceted Matte Ghibli Broadleaf Tree Batch (ZERO glossy balloons!).
+ * Uses IcosahedronGeometry(1, 1) + flatShading: true, roughness: 0.96, envMapIntensity: 0.24
+ * over tapered branching timber trunks.
+ */
+export function buildFacetedBroadleafBatch(spots, mats) {
+  const group = new THREE.Group();
+  if (spots.length === 0) return group;
+
+  const trunkG = new THREE.CylinderGeometry(0.32, 0.62, 5.5, 6);
+  trunkG.translate(0, 2.75, 0);
+  const boughG = new THREE.CylinderGeometry(0.18, 0.30, 3.2, 5);
+  boughG.translate(0, 1.6, 0);
+  const puffG = new THREE.IcosahedronGeometry(1, 1);
+
+  const trunks = new THREE.InstancedMesh(trunkG, mats.wood, spots.length);
+  const boughs = new THREE.InstancedMesh(boughG, mats.wood, spots.length);
+  const cans = mats.foliage.map((m) => {
+    const im = new THREE.InstancedMesh(puffG, m, spots.length);
+    im.castShadow = true;
+    im.receiveShadow = true;
+    return im;
+  });
+  trunks.castShadow = true;
+
+  const d = new THREE.Object3D();
+  spots.forEach((p, idx) => {
+    const c = Math.cos(p.rot);
+    const s = Math.sin(p.rot);
+    d.position.set(p.x, p.y - 0.5, p.z);
+    d.rotation.set(0.05 * c, p.rot, 0.05 * s);
+    d.scale.setScalar(p.s);
+    d.updateMatrix();
+    trunks.setMatrixAt(idx, d.matrix);
+
+    d.position.set(p.x, p.y + 3.4 * p.s, p.z);
+    d.rotation.set(0.42, p.rot, 0.35);
+    d.scale.setScalar(p.s);
+    d.updateMatrix();
+    boughs.setMatrixAt(idx, d.matrix);
+
+    // 4 asymmetric matte faceted canopy lobes
+    const lobes = [
+      [0, 6.5, 0, 4.1, 2.8, 3.7],
+      [c * 2.2, 8.2, s * 2.2, 2.9, 2.2, 2.8],
+      [-c * 2.3, 5.4, -s * 2.0, 3.3, 2.1, 2.9],
+      [-s * 1.9, 7.0, c * 1.9, 2.7, 2.0, 2.6],
+    ];
+    lobes.forEach(([ox, oy, oz, sx, sy, sz], li) => {
+      d.position.set(p.x + ox * p.s, p.y + oy * p.s, p.z + oz * p.s);
+      d.rotation.set(0.2 * li, p.rot + li * 0.9, 0.15 * li);
+      d.scale.set(sx * p.s, sy * p.s, sz * p.s);
+      d.updateMatrix();
+      cans[li].setMatrixAt(idx, d.matrix);
+    });
+  });
+
+  group.add(trunks, boughs, ...cans);
+  return group;
+}
+
+/**
+ * Asset 06: Curved 6-Frond Matte Coconut Palm Batch with under-crown coconut clusters.
+ */
+export function buildCurvedPalmBatch(spots, mats) {
+  const group = new THREE.Group();
+  if (spots.length === 0) return group;
+
+  const trunkCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0.45, 3.2, 0.2),
+    new THREE.Vector3(1.15, 6.8, 0.45),
+    new THREE.Vector3(1.65, 9.6, 0.55),
+  ]);
+  const trunkGeom = new THREE.TubeGeometry(trunkCurve, 8, 0.34, 6, false);
+  const trunks = new THREE.InstancedMesh(trunkGeom, mats.wood, spots.length);
+  trunks.castShadow = true;
+
+  const nutG = new THREE.DodecahedronGeometry(0.42, 0);
+  const nuts = new THREE.InstancedMesh(nutG, mats.coconut, spots.length * 3);
+
+  const frondBlade = new THREE.PlaneGeometry(1.2, 4.9, 1, 4);
+  const fPos = frondBlade.attributes.position;
+  for (let i = 0; i < fPos.count; i++) {
+    const fy = fPos.getY(i) + 2.45;
+    const t = fy / 4.9;
+    const fx = fPos.getX(i) * (1 - t * 0.72);
+    const fz = Math.sin(t * Math.PI) * 1.1 - t * t * 2.15;
+    fPos.setXYZ(i, fx, fz, fy);
+  }
+  frondBlade.computeVertexNormals();
+  const fronds = [];
+  for (let b = 0; b < 6; b++) {
+    const m = new THREE.InstancedMesh(frondBlade, mats.palmFrond, spots.length);
+    m.castShadow = true;
+    fronds.push(m);
+  }
+
+  const d = new THREE.Object3D();
+  spots.forEach((p, idx) => {
+    d.position.set(p.x, p.y - 0.35, p.z);
+    d.rotation.set(0, p.rot, 0);
+    d.scale.setScalar(p.s);
+    d.updateMatrix();
+    trunks.setMatrixAt(idx, d.matrix);
+
+    const tipX = p.x + (1.65 * Math.cos(p.rot) + 0.55 * Math.sin(p.rot)) * p.s;
+    const tipZ = p.z + (-1.65 * Math.sin(p.rot) + 0.55 * Math.cos(p.rot)) * p.s;
+    const tipY = p.y + 9.2 * p.s;
+
+    for (let k = 0; k < 3; k++) {
+      const a = p.rot + (k / 3) * Math.PI * 2;
+      d.position.set(tipX + Math.cos(a) * 0.48 * p.s, tipY - 0.45 * p.s, tipZ + Math.sin(a) * 0.48 * p.s);
+      d.rotation.set(0, a, 0);
+      d.scale.setScalar(p.s);
+      d.updateMatrix();
+      nuts.setMatrixAt(idx * 3 + k, d.matrix);
+    }
+
+    for (let b = 0; b < 6; b++) {
+      const ang = p.rot + (b / 6) * Math.PI * 2;
+      d.position.set(tipX, tipY + 0.1 * p.s, tipZ);
+      d.rotation.set(0.18, ang, 0);
+      d.scale.setScalar(p.s);
+      d.updateMatrix();
+      fronds[b].setMatrixAt(idx, d.matrix);
+    }
+  });
+
+  group.add(trunks, nuts, ...fronds);
+  return group;
+}
+
+/**
+ * Asset 11: Low, Lush Clumped Ghibli Grass Tufts (0.35x v5 height, wide soft leaves, strictly matte).
+ */
+export function buildLowClumpedGrassBatch(spots) {
+  const group = new THREE.Group();
+  if (spots.length === 0) return group;
+
+  const positions = [];
+  const colors = [];
+  const indices = [];
+  const cBase = new THREE.Color('#46793b');
+  const cTip = new THREE.Color('#8ec654');
+  const blades = [
+    { rot: 0.0, lean: 0.34, h: 0.68, w: 0.72 },
+    { rot: 1.05, lean: 0.38, h: 0.78, w: 0.76 },
+    { rot: 2.10, lean: 0.30, h: 0.62, w: 0.68 },
+    { rot: 3.14, lean: 0.32, h: 0.72, w: 0.70 },
+  ];
+  let vOff = 0;
+  for (const b of blades) {
+    const c = Math.cos(b.rot);
+    const s = Math.sin(b.rot);
+    const hw = b.w * 0.5;
+    positions.push(-hw * c, 0, -hw * s);
+    positions.push(hw * c, 0, hw * s);
+    positions.push(b.lean * s, b.h, -b.lean * c);
+    colors.push(cBase.r, cBase.g, cBase.b, cBase.r, cBase.g, cBase.b, cTip.r, cTip.g, cTip.b);
+    indices.push(vOff, vOff + 1, vOff + 2);
+    vOff += 3;
+  }
+  const tuftGeom = new THREE.BufferGeometry();
+  tuftGeom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  tuftGeom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  tuftGeom.setIndex(indices);
+  tuftGeom.computeVertexNormals();
+
+  const tuftMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.96,
+    metalness: 0.0,
+    envMapIntensity: 0.20,
+    side: THREE.DoubleSide,
+  });
+
+  const mesh = new THREE.InstancedMesh(tuftGeom, tuftMat, spots.length);
+  mesh.receiveShadow = true;
+  const d = new THREE.Object3D();
+  spots.forEach((g, idx) => {
+    d.position.set(g.x, g.y, g.z);
+    d.rotation.set(0, g.rot, 0);
+    d.scale.set(g.s * 1.15, g.s, g.s * 1.15);
+    d.updateMatrix();
+    mesh.setMatrixAt(idx, d.matrix);
+  });
+  group.add(mesh);
+  return group;
+}
+
+/**
+ * Asset 07: Dressed Timber Harbor Pier (pilings, davit crane, mail crates, fuel drums) + Fuel Buoy.
+ */
+export function buildHarborPierAndFuelBuoyAsset(mats) {
+  const group = new THREE.Group();
+
+  const pier = new THREE.Group();
+  pier.position.set(FUEL_BUOY.x + 28, WATER_LEVEL + 1.4, FUEL_BUOY.z);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(38, 1.1, 8.4), mats.wood);
+  deck.castShadow = true;
+  deck.receiveShadow = true;
+  pier.add(deck);
+
+  for (let px = -15; px <= 15; px += 7.5) {
+    for (const pz of [-3.5, 3.5]) {
+      const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 5.6, 8), mats.wood);
+      piling.position.set(px, -2.0, pz);
+      pier.add(piling);
+      const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.15, 8), mats.wood);
+      bollard.position.set(px, 1.0, pz);
+      pier.add(bollard);
+    }
+  }
+  // Small timber cargo davit crane at pier end
+  const davitPost = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 5.4, 6), mats.wood);
+  davitPost.position.set(-16.5, 3.0, -2.4);
+  pier.add(davitPost);
+  const davitArm = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 4.2, 6), mats.wood);
+  davitArm.position.set(-18.0, 5.2, -2.4);
+  davitArm.rotation.z = 1.05;
+  pier.add(davitArm);
+
+  // Stacked mail crates & red fuel drums
+  for (const [cx, cy, cz, cs] of [[-11, 1.4, -1.5, 1.8], [-9, 1.4, -1.7, 1.5], [-10, 3.0, -1.6, 1.35], [8, 1.4, 1.6, 1.9]]) {
+    const cr = new THREE.Mesh(new THREE.BoxGeometry(cs, cs, cs), mats.wood);
+    cr.position.set(cx, cy, cz);
+    cr.castShadow = true;
+    pier.add(cr);
+  }
+  for (const [bx, bz] of [[-4, 2.0], [-2.2, 2.3], [12, -1.8]]) {
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 1.9, 10), mats.barrel);
+    br.position.set(bx, 1.5, bz);
+    pier.add(br);
+  }
+  group.add(pier);
+
+  // Floating Fuel Station Buoy
+  const fuelGroup = new THREE.Group();
+  fuelGroup.position.set(FUEL_BUOY.x, WATER_LEVEL + 1.5, FUEL_BUOY.z);
+  const buoyHull = new THREE.Mesh(
+    new THREE.CylinderGeometry(6.8, 7.4, 2.2, 16),
+    new THREE.MeshStandardMaterial({ color: '#e6b13c', roughness: 0.42, metalness: 0.28, envMapIntensity: 0.65 })
+  );
+  fuelGroup.add(buoyHull);
+  const fuelTank = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 6.2, 14), mats.barrel);
+  fuelTank.rotation.z = Math.PI * 0.5;
+  fuelTank.position.y = 3.2;
+  fuelGroup.add(fuelTank);
+  const fuelHalo = new THREE.Mesh(
+    new THREE.TorusGeometry(13.5, 0.55, 8, 32),
+    new THREE.MeshBasicMaterial({ color: '#47f098', transparent: true, opacity: 0.62 })
+  );
+  fuelHalo.rotation.x = Math.PI * 0.5;
+  fuelHalo.position.y = 0.2;
+  fuelGroup.add(fuelHalo);
+  group.add(fuelGroup);
+
+  return { group, fuelHalo };
+}
+
+/**
+ * Asset 08: Coastal Sailboat with twin cream sails (mainsail + jib) and analytical Kelvin V-Wake.
+ */
+export function buildSailboatAsset(route, mats, wakeMat, wakeGeom) {
+  const b = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: route.hullCol, roughness: 0.42, metalness: 0.14, envMapIntensity: 0.55 });
+  const sailMat = new THREE.MeshStandardMaterial({ color: route.sailCol, side: THREE.DoubleSide, roughness: 0.84, envMapIntensity: 0.30 });
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.0, 10.6), hullMat);
+  hull.castShadow = true;
+  b.add(hull);
+  const prow = new THREE.Mesh(new THREE.ConeGeometry(2.15, 3.8, 4), hullMat);
+  prow.rotation.set(-Math.PI * 0.5, Math.PI * 0.25, 0);
+  prow.position.z = -7.0;
+  b.add(prow);
+
+  // Wooden gunwale rim & mast + horizontal boom
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 13.0, 8), mats.wood);
+  mast.position.y = 6.5;
+  b.add(mast);
+  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 6.2, 6), mats.wood);
+  boom.rotation.x = Math.PI * 0.5;
+  boom.position.set(0, 2.4, 3.1);
+  b.add(boom);
+
+  // Mainsail + forward triangular jib sail
+  const mainShape = new THREE.Shape();
+  mainShape.moveTo(0, 0); mainShape.lineTo(0, 10.6); mainShape.lineTo(6.0, 0.6); mainShape.closePath();
+  const mainSail = new THREE.Mesh(new THREE.ShapeGeometry(mainShape), sailMat);
+  mainSail.position.set(0.16, 2.3, 0);
+  mainSail.rotation.y = -Math.PI * 0.5;
+  b.add(mainSail);
+
+  const jibShape = new THREE.Shape();
+  jibShape.moveTo(0, 0); jibShape.lineTo(0, 8.4); jibShape.lineTo(-4.6, 0.4); jibShape.closePath();
+  const jibSail = new THREE.Mesh(new THREE.ShapeGeometry(jibShape), sailMat);
+  jibSail.position.set(-0.14, 2.4, -0.4);
+  jibSail.rotation.y = -Math.PI * 0.5;
+  b.add(jibSail);
+
+  const wake = new THREE.Mesh(wakeGeom, wakeMat);
+  wake.position.y = -0.35;
+  b.add(wake);
+
+  return { group: b, route };
+}
+
+/**
+ * Asset 09: Faceted Stratified-Rock Limestone Sea Arch with matte scrub crown.
+ */
+export function buildTerracedSeaArchAsset(mats) {
+  const group = new THREE.Group();
+  group.position.set(SEA_ARCH.x, 0, SEA_ARCH.z);
+  group.rotation.y = SEA_ARCH.yaw;
+
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(SEA_ARCH.spanRadius, 8.6, 10, 22, Math.PI), mats.cliff);
+  arch.position.y = -3;
+  arch.castShadow = true;
+  arch.receiveShadow = true;
+  group.add(arch);
+
+  const rockG = new THREE.DodecahedronGeometry(1, 0);
+  const mossG = new THREE.IcosahedronGeometry(1, 1);
+  for (const [rx, ry, rz, sx, sy, sz, isTop] of [
+    [-SEA_ARCH.spanRadius, 6, 0, 14, 15, 13, false],
+    [SEA_ARCH.spanRadius, 6, 0, 14, 15, 13, false],
+    [-17, 30, 0, 14, 5.5, 11, true],
+    [0, 33, 0, 16, 6.2, 12, true],
+    [17, 30, 0, 14, 5.5, 11, true],
+  ]) {
+    const m = new THREE.Mesh(isTop ? mossG : rockG, isTop ? mats.foliage[0] : mats.cliff);
+    m.position.set(rx, ry, rz);
+    m.scale.set(sx, sy, sz);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+  }
+  return group;
+}
+
+/**
+ * Asset 10: Golden Wind-Boost Ring with active focus vs subtle dimmed distant state.
+ */
+export function buildWindBoostRingAsset(pt, idx, sortie) {
+  const rGroup = new THREE.Group();
+  const ry = pt.y + sortie.ringAltOffset;
+  rGroup.position.set(pt.x, ry, pt.z);
+  rGroup.rotation.y = pt.yaw;
+
+  const outerMat = new THREE.MeshStandardMaterial({
+    color: '#f5b83d',
+    emissive: '#f59f1f',
+    emissiveIntensity: 0.55,
+    roughness: 0.24,
+    metalness: 0.86,
+    transparent: true,
+    opacity: 1.0,
+  });
+  const innerMat = new THREE.MeshBasicMaterial({
+    color: '#ffe38c',
+    transparent: true,
+    opacity: 0.34,
+    side: THREE.DoubleSide,
+  });
+  const chevronMat = new THREE.MeshBasicMaterial({ color: '#fff4c9', transparent: true, opacity: 1.0 });
+
+  const outer = new THREE.Mesh(new THREE.TorusGeometry(21, 1.05, 14, 42), outerMat);
+  rGroup.add(outer);
+
+  const inner = new THREE.Mesh(new THREE.TorusGeometry(18.2, 0.38, 8, 36), innerMat);
+  rGroup.add(inner);
+
+  const spinner = new THREE.Group();
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2;
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(1.3, 4.0, 4), chevronMat);
+    fin.position.set(Math.cos(a) * 23.0, Math.sin(a) * 23.0, 0);
+    fin.rotation.z = a + Math.PI * 0.5;
+    spinner.add(fin);
+  }
+  rGroup.add(spinner);
+
+  return {
+    index: idx,
+    x: pt.x,
+    y: ry,
+    z: pt.z,
+    radius: 24,
+    yaw: pt.yaw,
+    cleared: false,
+    group: rGroup,
+    outer,
+    inner,
+    spinner,
+    chevronMat,
+  };
+}
+
+/** Build floating bullseye supply barges for Sortie 2 Mail Drop. */
+export function buildDropBargesAsset(sortie, mats) {
+  const group = new THREE.Group();
+  const drops = [];
+  if (!sortie.dropTargets || sortie.dropTargets.length === 0) return { group, drops };
+
+  const targetTex = createBargeTargetTexture();
+  const matDeck = new THREE.MeshStandardMaterial({ map: targetTex, roughness: 0.80, envMapIntensity: 0.30 });
+
+  sortie.dropTargets.forEach((d, idx) => {
+    const g = new THREE.Group();
+    g.position.set(d.x, WATER_LEVEL + 1.2, d.z);
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(14, 15, 2.4, 20), mats.wood));
+    const deck = new THREE.Mesh(new THREE.CircleGeometry(13.6, 24), matDeck);
+    deck.rotation.x = -Math.PI * 0.5;
+    deck.position.y = 1.26;
+    g.add(deck);
+    const beacon = new THREE.Mesh(
+      new THREE.TorusGeometry(16.5, 0.6, 8, 28),
+      new THREE.MeshBasicMaterial({ color: '#5ee6e8', transparent: true, opacity: 0.72 })
+    );
+    beacon.rotation.x = Math.PI * 0.5;
+    beacon.position.y = 0.5;
+    g.add(beacon);
+
+    group.add(g);
+    drops.push({ index: idx, id: d.id, label: d.label, x: d.x, y: WATER_LEVEL + 1.5, z: d.z, radius: 26, hit: false, group: g, beacon });
+  });
+  return { group, drops };
+}
