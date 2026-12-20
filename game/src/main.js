@@ -291,8 +291,8 @@ function syncCameraImmediate() {
   if (cameraMode === 'cockpit') {
     camera.fov = 62;
     camera.updateProjectionMatrix();
-    const eye = new THREE.Vector3(0, 1.07, 0.52).applyMatrix4(aircraft.group.matrixWorld);
-    const look = new THREE.Vector3(0, 0.88, -16).applyMatrix4(aircraft.group.matrixWorld);
+    const eye = new THREE.Vector3(0, 1.48, 0.62).applyMatrix4(aircraft.group.matrixWorld);
+    const look = new THREE.Vector3(0, 1.12, -18).applyMatrix4(aircraft.group.matrixWorld);
     camera.up.set(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
     camera.position.copy(eye);
     camera.lookAt(look);
@@ -347,13 +347,13 @@ function updateCamera(dt) {
     const targetFov = state.boosting || state.boostTimer > 0 ? 68 : 62;
     camera.fov = damp(camera.fov, targetFov, 5, dt);
     camera.updateProjectionMatrix();
-    const eyeLocal = new THREE.Vector3(0, 1.07, 0.54);
+    const eyeLocal = new THREE.Vector3(0, 1.48, 0.62);
     if (state.shake > 0.01) {
       eyeLocal.x += (Math.random() - 0.5) * state.shake * 0.05;
       eyeLocal.y += (Math.random() - 0.5) * state.shake * 0.05;
     }
     const eye = eyeLocal.applyMatrix4(aircraft.group.matrixWorld);
-    const look = new THREE.Vector3(0, 0.88, -18).applyMatrix4(aircraft.group.matrixWorld);
+    const look = new THREE.Vector3(0, 1.12, -18).applyMatrix4(aircraft.group.matrixWorld);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion);
     camera.up.copy(up);
     camera.position.copy(eye);
@@ -391,13 +391,13 @@ function applyShotPreset(shot) {
     loadSortie(0, false);
     forcedShot = true;
     timeSec = 1.4;
-    // Graceful banking hero pass framing biplane, Beacon Bluff lighthouse, runway & reef
-    state.x = -10;
-    state.y = 82;
-    state.z = -55;
-    state.yaw = -0.78;
+    // Poster hero orbit: Lighthouse & full runway RWY 35 cleanly LEFT, banking Kestrel biplane cleanly RIGHT-CENTER
+    state.x = 228;
+    state.y = 84;
+    state.z = -126;
+    state.yaw = 0.88;
     state.pitch = 0.05;
-    state.roll = -0.22;
+    state.roll = 0.24;
     state.speed = 62;
     state.throttle = 0.80;
     aircraft.update(state, timeSec, 'chase', true);
@@ -405,8 +405,8 @@ function applyShotPreset(shot) {
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
       fov: 50,
-      pos: new THREE.Vector3(-28, 86, -40),
-      look: new THREE.Vector3(82, 62, -205),
+      pos: new THREE.Vector3(208, 86, -46),
+      look: new THREE.Vector3(162, 56, -210),
     };
     return;
   }
@@ -415,32 +415,33 @@ function applyShotPreset(shot) {
     loadSortie(0, true);
     forcedShot = true;
     timeSec = 2.8;
-    // Mark first 4 rings cleared so HUD reads crisp progression "RINGS 4/12", COMBO ×3!
-    world.rings.forEach((r, i) => { if (i < 4) r.cleared = true; });
-    state.ringsCleared = 4;
-    state.score = 2450;
-    state.combo = 3;
+    // Mark first 10 rings cleared so cover shot shows Ring 11 -> Ring 12 -> Beacon Bluff Lighthouse & RWY 35 straight ahead!
+    world.rings.forEach((r, i) => { if (i < 10) r.cleared = true; });
+    state.ringsCleared = 10;
+    state.score = 4850;
+    state.combo = 4;
     state.comboTimer = 8.0;
     state.fuel = 84;
     state.hull = 100;
-    state.elapsed = 34.2;
+    state.elapsed = 58.2;
     state.speed = 68; // ~132 kt
     state.throttle = 0.86;
     state.boostTimer = 1.2;
-    // Framed over turquoise reef heading past Ring 5 toward Ring 6 & Beacon Bluff Lighthouse
-    state.x = -152;
-    state.y = 94;
-    state.z = -182;
-    state.yaw = -0.45;
-    state.pitch = 0.03;
-    state.roll = -0.14;
+    // Framed behind Ring 11 looking cleanly through Ring 11 -> Ring 12 -> Beacon Bluff Lighthouse & RWY 35!
+    const pos = runwayLocalToWorld(18, 455);
+    state.x = pos.x;
+    state.y = 76;
+    state.z = pos.z;
+    state.yaw = 0.25;
+    state.pitch = -0.03;
+    state.roll = -0.10;
     aircraft.update(state, timeSec, 'chase', true);
     vfx.seedTrails(aircraft);
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
       fov: 54,
       pos: new THREE.Vector3(3.6, 3.8, 13.8).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(-4, 0.2, -38).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(-2, -1.2, -55).applyMatrix4(aircraft.group.matrixWorld),
     };
     return;
   }
@@ -452,27 +453,27 @@ function applyShotPreset(shot) {
     cameraMode = 'cockpit';
     world.rings.forEach((r, i) => { if (i < 11) r.cleared = true; });
     state.ringsCleared = 11;
-    state.score = 5150;
+    state.score = 5650;
     state.combo = 4;
     state.fuel = 72;
     state.hull = 94;
     state.elapsed = 78.4;
     state.speed = 66; // ~128 kt
     state.throttle = 0.80;
-    // Placed right behind final Ring 12 lining straight onto Beacon Bluff Runway 27 + Lighthouse!
-    const pos = runwayLocalToWorld(-4, 295);
+    // Placed right behind final Ring 12 lining straight onto Beacon Bluff Runway 35 + Lighthouse!
+    const pos = runwayLocalToWorld(-2, 265);
     state.x = pos.x;
-    state.y = 60;
+    state.y = 56;
     state.z = pos.z;
     state.yaw = RUNWAY.headingRad;
-    state.pitch = -0.05;
-    state.roll = 0.04;
+    state.pitch = -0.04;
+    state.roll = 0.03;
     aircraft.update(state, timeSec, 'cockpit', true);
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
-      fov: 68,
-      pos: new THREE.Vector3(0, 1.01, 0.56).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(0, 0.80, -18).applyMatrix4(aircraft.group.matrixWorld),
+      fov: 62,
+      pos: new THREE.Vector3(0, 1.48, 0.62).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(0, 1.12, -18).applyMatrix4(aircraft.group.matrixWorld),
       rollUp: new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion),
     };
     return;
@@ -482,29 +483,32 @@ function applyShotPreset(shot) {
     loadSortie(2, true); // Dramatic golden-hour sunset squall final approach!
     forcedShot = true;
     timeSec = 6.0;
-    world.rings.forEach((r, i) => { if (i < 11) r.cleared = true; });
-    state.ringsCleared = 11;
-    state.score = 6820;
+    // All 12 rings cleared -> Final Approach straight into RWY 35 past Ring 12!
+    world.rings.forEach((r) => { r.cleared = true; });
+    world.rings[11].group.visible = false; // clean unobstructed view past final gate
+    state.ringsCleared = 12;
+    state.score = 7240;
     state.combo = 5;
     state.fuel = 48;
     state.hull = 88;
     state.elapsed = 96.5;
     state.speed = 46; // ~89 kt approach speed
     state.throttle = 0.52;
-    const pos = runwayLocalToWorld(-8, 195);
+    // Positioned at ideal 3.2 deg glideslope right on RWY 35 threshold (2 white / 2 red PAPI!)
+    const pos = runwayLocalToWorld(-2, 162);
     state.x = pos.x;
-    state.y = 48;
+    state.y = 33.4;
     state.z = pos.z;
-    state.yaw = RUNWAY.headingRad - 0.05;
-    state.pitch = -0.07;
-    state.roll = -0.09;
+    state.yaw = RUNWAY.headingRad - 0.02;
+    state.pitch = -0.056;
+    state.roll = -0.04;
     aircraft.update(state, timeSec, 'chase', true);
     vfx.seedTrails(aircraft);
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
       fov: 52,
-      pos: new THREE.Vector3(-4.2, 4.9, 14.5).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(4, -2.2, -70).applyMatrix4(aircraft.group.matrixWorld),
+      pos: new THREE.Vector3(-2.8, 4.4, 14.2).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(4.5, -1.6, -75).applyMatrix4(aircraft.group.matrixWorld),
     };
     return;
   }
@@ -518,7 +522,7 @@ function applyShotPreset(shot) {
     state.ended = true;
     state.endBadge = 'PERFECT TOUCHDOWN';
     state.endTitle = 'Mail Delivered!';
-    state.endReason = 'Beacon Bluff RWY 27 secured with 12/12 rings.';
+    state.endReason = 'Beacon Bluff RWY 35 secured with 12/12 rings.';
     state.telemetry = {
       rating: 'PERFECT',
       sinkFpm: 215,

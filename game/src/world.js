@@ -177,34 +177,61 @@ function buildFoliage(rng) {
     }
   }
 
-  // Curved palm trunks & layered frond crowns
+  // Curved palm trunks & 6-frond arched tropical coconut crowns (zero umbrella cones!)
   const matTrunk = new THREE.MeshStandardMaterial({ color: '#7d5b3e', roughness: 0.9 });
-  const matFrond = new THREE.MeshStandardMaterial({ color: '#2e8a42', roughness: 0.76, side: THREE.DoubleSide });
+  const matFrond = new THREE.MeshStandardMaterial({ color: '#2f8f45', roughness: 0.72, side: THREE.DoubleSide });
   const matPine = new THREE.MeshStandardMaterial({ color: '#2c6f3e', roughness: 0.85 });
 
-  const trunkGeom = new THREE.CylinderGeometry(0.32, 0.58, 9.5, 6);
-  trunkGeom.translate(0, 4.75, 0);
+  const trunkCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0.45, 3.2, 0.2),
+    new THREE.Vector3(1.15, 6.8, 0.45),
+    new THREE.Vector3(1.65, 9.6, 0.55),
+  ]);
+  const trunkGeom = new THREE.TubeGeometry(trunkCurve, 8, 0.36, 6, false);
   const trunks = new THREE.InstancedMesh(trunkGeom, matTrunk, Math.max(1, palmSpots.length));
   trunks.castShadow = true;
 
-  // Star-shaped arched palm crown (single merged mesh for instancing speed)
-  const crownGeom = new THREE.ConeGeometry(4.6, 2.2, 7, 1, true);
-  crownGeom.rotateX(Math.PI);
-  crownGeom.translate(0, 9.6, 0);
-  const crowns = new THREE.InstancedMesh(crownGeom, matFrond, Math.max(1, palmSpots.length));
-  crowns.castShadow = true;
+  // Individual arched frond blade geometry merged into 6-blade rosette
+  const frondBlade = new THREE.PlaneGeometry(1.1, 4.8, 1, 4);
+  const fPos = frondBlade.attributes.position;
+  for (let i = 0; i < fPos.count; i++) {
+    const fy = fPos.getY(i) + 2.4; // 0..4.8 along length
+    const t = fy / 4.8;
+    const fx = fPos.getX(i) * (1 - t * 0.72); // taper to point
+    const fz = Math.sin(t * Math.PI) * 1.1 - t * t * 2.1; // graceful droop arch
+    fPos.setXYZ(i, fx, fz, fy);
+  }
+  frondBlade.computeVertexNormals();
+  const fronds = [];
+  for (let b = 0; b < 6; b++) {
+    const m = new THREE.InstancedMesh(frondBlade, matFrond, Math.max(1, palmSpots.length));
+    m.castShadow = true;
+    fronds.push(m);
+  }
 
   const dummy = new THREE.Object3D();
+  const fDummy = new THREE.Object3D();
   palmSpots.forEach((p, idx) => {
     dummy.position.set(p.x, p.y - 0.35, p.z);
-    dummy.rotation.set(0.08 * Math.sin(p.rot), p.rot, 0.08 * Math.cos(p.rot));
+    dummy.rotation.set(0, p.rot, 0);
     dummy.scale.setScalar(p.s);
     dummy.updateMatrix();
     trunks.setMatrixAt(idx, dummy.matrix);
-    crowns.setMatrixAt(idx, dummy.matrix);
+    // Anchor all 6 arching frond blades at the bent crown tip
+    for (let b = 0; b < 6; b++) {
+      const ang = p.rot + (b / 6) * Math.PI * 2;
+      const tipX = p.x + (1.65 * Math.cos(p.rot) + 0.55 * Math.sin(p.rot)) * p.s;
+      const tipZ = p.z + (-1.65 * Math.sin(p.rot) + 0.55 * Math.cos(p.rot)) * p.s;
+      fDummy.position.set(tipX, p.y + 9.3 * p.s, tipZ);
+      fDummy.rotation.set(0.18, ang, 0);
+      fDummy.scale.setScalar(p.s);
+      fDummy.updateMatrix();
+      fronds[b].setMatrixAt(idx, fDummy.matrix);
+    }
   });
   if (palmSpots.length > 0) {
-    group.add(trunks, crowns);
+    group.add(trunks, ...fronds);
   }
 
   // Coastal cliff pines (two-tier silhouettes)
@@ -478,20 +505,34 @@ function buildBeaconBluffStructures() {
   return { group, beamPivot, windsockPivot, papiLamps, fuelHalo, boat };
 }
 
-/** Build dramatic limestone sea arch framing the archipelago horizon. */
+/** Build dramatic organic limestone sea arch framing the lagoon channel. */
 function buildSeaArch() {
   const group = new THREE.Group();
-  group.position.set(-125, 0, -340);
-  group.rotation.y = 0.48;
-  const matArch = new THREE.MeshStandardMaterial({ color: '#b7895c', roughness: 0.9 });
-  const arch = new THREE.Mesh(new THREE.TorusGeometry(36, 9.5, 10, 26, Math.PI), matArch);
-  arch.position.y = -2;
+  group.position.set(-205, 0, -290);
+  group.rotation.y = 0.62;
+  const matArch = new THREE.MeshStandardMaterial({ color: '#b7895c', roughness: 0.92 });
+  const matMoss = new THREE.MeshStandardMaterial({ color: '#4d9247', roughness: 0.88 });
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(34, 8.8, 12, 28, Math.PI), matArch);
+  arch.position.y = -3;
   arch.castShadow = true;
   arch.receiveShadow = true;
   group.add(arch);
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(42, 7.5, 14), new THREE.MeshStandardMaterial({ color: '#589c4d', roughness: 0.85 }));
-  cap.position.y = 39;
-  group.add(cap);
+  // Natural stepped rock shoulders & rounded vegetated crest (no flat box!)
+  const rockG = new THREE.DodecahedronGeometry(1, 1);
+  for (const [rx, ry, rz, sx, sy, sz, isTop] of [
+    [-33, 6, 0, 14, 15, 13, false],
+    [33, 6, 0, 14, 15, 13, false],
+    [-16, 31, 0, 15, 6, 11, true],
+    [0, 34, 0, 16, 7, 12, true],
+    [16, 31, 0, 15, 6, 11, true],
+  ]) {
+    const m = new THREE.Mesh(rockG, isTop ? matMoss : matArch);
+    m.position.set(rx, ry, rz);
+    m.scale.set(sx, sy, sz);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+  }
   return group;
 }
 
@@ -542,9 +583,9 @@ function buildRings(sortie) {
     { x: 265, y: 98, z: -385, yaw: -2.25 },
     { x: 355, y: 92, z: -225, yaw: -2.92 },
     { x: 310, y: 86, z: -40, yaw: 2.72 },
-    { x: 215, y: 72, z: 115, yaw: 1.98 },
-    // Final gate lines up cleanly with Runway 27 approach path!
-    { x: 158, y: 56, z: -50, yaw: RUNWAY.headingRad },
+    { x: 215, y: 72, z: 115, yaw: 0.48 },
+    // Final gate lines up cleanly with Runway 35 approach path!
+    { x: 158, y: 54, z: -55, yaw: RUNWAY.headingRad },
   ];
 
   const picked = sortie.ringCount === 8
@@ -574,17 +615,17 @@ function buildRings(sortie) {
     rGroup.position.set(pt.x, ry, pt.z);
     rGroup.rotation.y = pt.yaw;
 
-    const outer = new THREE.Mesh(new THREE.TorusGeometry(21, 1.55, 12, 36), matGold.clone());
+    const outer = new THREE.Mesh(new THREE.TorusGeometry(21, 1.15, 14, 42), matGold.clone());
     rGroup.add(outer);
 
-    const inner = new THREE.Mesh(new THREE.TorusGeometry(17.8, 0.55, 8, 32), matHalo.clone());
+    const inner = new THREE.Mesh(new THREE.TorusGeometry(18.2, 0.42, 8, 36), matHalo.clone());
     rGroup.add(inner);
 
     const spinner = new THREE.Group();
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2;
-      const fin = new THREE.Mesh(new THREE.ConeGeometry(1.7, 5.2, 4), matChevron);
-      fin.position.set(Math.cos(a) * 23.2, Math.sin(a) * 23.2, 0);
+      const fin = new THREE.Mesh(new THREE.ConeGeometry(1.35, 4.2, 4), matChevron);
+      fin.position.set(Math.cos(a) * 23.0, Math.sin(a) * 23.0, 0);
       fin.rotation.z = a + Math.PI * 0.5;
       spinner.add(fin);
     }
@@ -703,17 +744,24 @@ export function buildWorld(scene, preset, sortie, seed = 1) {
     root.add(buildIslandMesh(isl));
   }
 
-  // Distant horizon silhouette islets for 360-degree depth framing
-  const matFar = new THREE.MeshStandardMaterial({ color: '#6b948e', roughness: 0.95 });
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.25;
-    const d = 1350 + rng() * 320;
-    const h = 85 + rng() * 120;
-    const r = 130 + rng() * 120;
-    const peak = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), matFar);
-    peak.position.set(Math.cos(a) * d, h * 0.36 - 12, Math.sin(a) * d);
-    peak.scale.set(1.25, 1, 0.85);
-    root.add(peak);
+  // Distant volcanic/mesa horizon islands (smooth multi-lobe silhouettes, zero raw pyramids!)
+  const matFar = new THREE.MeshStandardMaterial({ color: '#6b9496', roughness: 0.95 });
+  const moundGeom = new THREE.SphereGeometry(1, 14, 10);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + 0.18;
+    const d = 1320 + rng() * 340;
+    const ig = new THREE.Group();
+    ig.position.set(Math.cos(a) * d, -14, Math.sin(a) * d);
+    const lobes = 2 + Math.floor(rng() * 2);
+    for (let k = 0; k < lobes; k++) {
+      const r = 115 + rng() * 110;
+      const h = 48 + rng() * 68;
+      const m = new THREE.Mesh(moundGeom, matFar);
+      m.position.set((k - (lobes - 1) * 0.5) * 115, 0, (rng() - 0.5) * 60);
+      m.scale.set(r, h, r * (0.7 + rng() * 0.35));
+      ig.add(m);
+    }
+    root.add(ig);
   }
 
   root.add(buildFoliage(rng));

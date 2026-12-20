@@ -112,12 +112,14 @@ export class FlightVFX {
     aircraft.group.updateMatrixWorld(true);
     aircraft.leftTipAnchor.getWorldPosition(this.tmpL);
     aircraft.rightTipAnchor.getWorldPosition(this.tmpR);
+    // Trail directly aft along aircraft local +Z axis so seeded ribbons always match heading!
+    const aft = new THREE.Vector3(0, 0, 1).applyQuaternion(aircraft.group.quaternion).normalize();
     this.leftRibbon.history = [];
     this.rightRibbon.history = [];
-    for (let i = 0; i < 20; i++) {
-      const backZ = i * 1.45;
-      pushRibbon(this.leftRibbon, { x: this.tmpL.x - backZ * 0.23, y: this.tmpL.y + i * 0.04, z: this.tmpL.z + backZ }, 0.34);
-      pushRibbon(this.rightRibbon, { x: this.tmpR.x - backZ * 0.23, y: this.tmpR.y + i * 0.04, z: this.tmpR.z + backZ }, 0.34);
+    for (let i = 19; i >= 0; i--) {
+      const dist = i * 1.45;
+      pushRibbon(this.leftRibbon, { x: this.tmpL.x + aft.x * dist, y: this.tmpL.y + aft.y * dist, z: this.tmpL.z + aft.z * dist }, 0.26);
+      pushRibbon(this.rightRibbon, { x: this.tmpR.x + aft.x * dist, y: this.tmpR.y + aft.y * dist, z: this.tmpR.z + aft.z * dist }, 0.26);
     }
   }
 

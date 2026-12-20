@@ -173,17 +173,17 @@ export function createRunwayTexture() {
     }
   }
 
-  // "27" painted markings at south approach threshold
+  // "35" painted markings at south approach threshold (heading 347 deg)
   ctx.save();
   ctx.translate(256, 835);
   ctx.fillStyle = '#faf6ea';
   ctx.font = 'bold 88px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('27', 0, 0);
+  ctx.fillText('35', 0, 0);
   ctx.restore();
 
-  // "09" painted markings at north threshold
+  // "17" painted markings at north threshold
   ctx.save();
   ctx.translate(256, 190);
   ctx.rotate(Math.PI);
@@ -191,7 +191,7 @@ export function createRunwayTexture() {
   ctx.font = 'bold 88px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('09', 0, 0);
+  ctx.fillText('17', 0, 0);
   ctx.restore();
 
   // Touchdown aiming point bars

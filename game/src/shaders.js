@@ -160,34 +160,35 @@ export function createOceanMaterial(islandSpecs, preset) {
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.4);
 
-        // Compute normalized radial proximity to closest island for reef tint & surf foam
+        // Compute organic normalized radial proximity to closest island for reef tint & surf foam
+        float shoreWarp = sin(p.x * 0.045 + p.y * 0.032) * 0.065 + cos(p.x * 0.022 - p.y * 0.058) * 0.05;
         float minDist = 10.0;
         for (int i = 0; i < 8; i++) {
           vec4 isl = uIslands[i];
           vec2 delta = (p - isl.xy) / max(isl.zw, vec2(1.0));
-          float r = length(delta);
+          float r = length(delta) + shoreWarp;
           minDist = min(minDist, r);
         }
 
         // Shallow turquoise lagoon ring fading into deep oceanic cobalt
-        float shallowMask = 1.0 - smoothstep(0.68, 1.48, minDist);
-        vec3 baseCol = mix(uDeep, uShallow, shallowMask * 0.88 + 0.12 * clamp(0.5 + hC, 0.0, 1.0));
+        float shallowMask = 1.0 - smoothstep(0.68, 1.56, minDist);
+        vec3 baseCol = mix(uDeep, uShallow, shallowMask * 0.90 + 0.10 * clamp(0.5 + hC, 0.0, 1.0));
 
         // Sky reflection blend
-        vec3 col = mix(baseCol, uHorizon * 1.02, fresnel * 0.62);
+        vec3 col = mix(baseCol, uHorizon * 1.02, fresnel * 0.60);
 
         // Crisp sunlight glints across wave crests
         vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-        float specTight = pow(max(dot(n, halfVec), 0.0), 210.0) * 1.65;
-        float specSoft = pow(max(dot(n, halfVec), 0.0), 26.0) * 0.24;
+        float specTight = pow(max(dot(n, halfVec), 0.0), 220.0) * 1.55;
+        float specSoft = pow(max(dot(n, halfVec), 0.0), 28.0) * 0.22;
         col += uSunColor * (specTight + specSoft);
 
-        // Animated white shoreline surf rings + gentle open-sea whitecaps
-        float surfBand = smoothstep(1.16, 0.82, minDist) * smoothstep(0.58, 0.78, minDist);
-        float surfRipple = 0.55 + 0.45 * sin(minDist * 42.0 - uTime * 2.4 + sin(p.x * 0.06) * 2.0);
-        float shoreFoam = surfBand * smoothstep(0.32, 0.82, surfRipple);
-        float whiteCap = smoothstep(0.54, 0.76, hC) * 0.18;
-        col = mix(col, vec3(0.96, 0.98, 1.0), clamp(shoreFoam * 0.82 + whiteCap, 0.0, 0.9));
+        // Animated lacy white shoreline surf rings + gentle open-sea whitecaps
+        float surfBand = smoothstep(1.18, 0.80, minDist) * smoothstep(0.55, 0.78, minDist);
+        float surfRipple = 0.52 + 0.48 * sin(minDist * 38.0 - uTime * 2.2 + sin(p.x * 0.07 + p.y * 0.05) * 2.8);
+        float shoreFoam = surfBand * smoothstep(0.38, 0.86, surfRipple);
+        float whiteCap = smoothstep(0.56, 0.78, hC) * 0.16;
+        col = mix(col, vec3(0.96, 0.985, 1.0), clamp(shoreFoam * 0.76 + whiteCap, 0.0, 0.86));
 
         // Soft atmospheric horizon blend
         float distCam = length(cameraPosition - vWorldPos);
@@ -241,17 +242,18 @@ export function createCloudMaterial(preset) {
         vec3 s = normalize(uSunDir);
         vec3 v = normalize(cameraPosition - vWorldPos);
 
-        // Wrap diffuse keeps cloud shadows luminous & painterly rather than harsh black
+        // Luminous painterly Ghibli cloud shading (warm cream crown, airy sky-periwinkle base)
         float ndl = dot(n, s) * 0.5 + 0.5;
-        float topBias = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
-        float shade = clamp(mix(ndl, topBias, 0.42), 0.0, 1.0);
-        vec3 col = mix(uShadow, uLit, smoothstep(0.18, 0.88, shade));
+        float topBias = clamp(n.y * 0.58 + 0.52, 0.0, 1.0);
+        float shade = clamp(mix(ndl, topBias, 0.55), 0.0, 1.0);
+        vec3 softShadow = mix(uShadow, uLit, 0.24);
+        vec3 col = mix(softShadow, uLit, smoothstep(0.10, 0.82, shade));
 
         // Henyey-Greenstein-inspired forward scattering silver lining
         float cosTheta = max(dot(-v, s), 0.0);
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 2.3);
-        float hg = pow(cosTheta, 4.0) * 0.45 + rim * 0.35;
-        col += uSunGlow * hg * 0.34;
+        float rim = pow(1.0 - max(dot(n, v), 0.0), 2.2);
+        float hg = pow(cosTheta, 4.0) * 0.42 + rim * 0.42;
+        col += uSunGlow * hg * 0.36;
 
         float distCam = length(cameraPosition - vWorldPos);
         float fogT = smoothstep(uFogNear, uFogFar, distCam);

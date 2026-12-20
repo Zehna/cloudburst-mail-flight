@@ -250,7 +250,7 @@ export function stepFlight(state, input, sortie, rings, drops, dt, timeSec) {
       state.hull = Math.max(0, state.hull - 100);
       state.ended = true;
       state.endBadge = 'CRASH';
-      state.endTitle = 'Hard Impact on RWY 27';
+      state.endTitle = 'Hard Impact on RWY 35';
       state.endReason = bankDeg > 28
         ? `Excessive wing bank (${bankDeg.toFixed(0)}°) clipped the pontoon.`
         : `High sink rate (${Math.round(sinkFpm)} fpm) collapsed the struts.`;

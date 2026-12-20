@@ -13,10 +13,10 @@ export const RUNWAY = {
   x: 120,
   z: -240,
   elevation: 28,
-  headingRad: 0.22, // Runway centerline runs slightly east of north toward threshold 27
+  headingRad: 0.22, // Runway centerline heads 347 deg magnetic (RWY 35)
   length: 210,
   width: 28,
-  label: 'RWY 27',
+  label: 'RWY 35',
 };
 
 export const FUEL_BUOY = {

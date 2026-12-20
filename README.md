@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/Zehna/cloudburst-mail-flight/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261220-1200/Zehna/cloudburst-mail-flight/reward.svg)](https://make.fun/bounty/best-flight-game-20261220-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261220-1200)
 
-**Cloudburst Mail** is an original offline 3D seaplane courier flight game built with Three.js r175 (dual-file vendored ESM, zero CDN, zero build step). Pilot the **Kestrel M-4** vermilion-and-cream float biplane across a sunlit tropical archipelago through **3 distinct sorties** (*Reef Ring Express*, *Archipelago Mail Drop*, and *Golden Squall Beacon*), managing fuel, hull integrity, wind gusts, glowing wind boost rings, parachute barge drops, harbor fuel-buoy refueling, and precision cliffside landings on Beacon Bluff **RWY 27** guided by live 4-lamp PAPI glideslope lights and six illuminated brass 3D cockpit instruments.
+**Cloudburst Mail** is an original offline 3D seaplane courier flight game built with Three.js r175 (dual-file vendored ESM, zero CDN, zero build step). Pilot the **Kestrel M-4** vermilion-and-cream float biplane across a sunlit tropical archipelago through **3 distinct sorties** (*Reef Ring Express*, *Archipelago Mail Drop*, and *Golden Squall Beacon*), managing fuel, hull integrity, wind gusts, glowing wind boost rings, parachute barge drops, harbor fuel-buoy refueling, and precision cliffside landings on Beacon Bluff **RWY 35** guided by live 4-lamp PAPI glideslope lights and six illuminated brass 3D cockpit instruments.
 
 ## Features
 
