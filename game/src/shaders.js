@@ -267,13 +267,17 @@ export function createCloudMaterial(preset) {
       varying vec3 vWorldPos;
       varying float vLocalY;
       void main() {
-        // Flatten underside of every puff into classic flat-bottom cumulus deck
+        // Flatten underside of every puff into classic flat-bottom cumulus deck (supports InstancedMesh!)
         vec3 pos = position;
         if (pos.y < 0.0) pos.y *= 0.28;
         vLocalY = pos.y;
-        vec4 wp = modelMatrix * vec4(pos, 1.0);
+        mat4 worldMat = modelMatrix;
+        #ifdef USE_INSTANCING
+          worldMat = modelMatrix * instanceMatrix;
+        #endif
+        vec4 wp = worldMat * vec4(pos, 1.0);
         vWorldPos = wp.xyz;
-        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vNormalW = normalize(mat3(worldMat) * normal);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,

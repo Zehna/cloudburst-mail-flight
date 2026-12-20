@@ -42,6 +42,7 @@ import {
   buildSeagullFlock,
   buildVolcanoPeakAndSmoke,
 } from './living.js';
+import { createInstancedPropBatch } from './optimizer.js';
 import { buildJapanBayWorld } from './maps/japan.js';
 import { buildParisSeineWorld } from './maps/paris.js';
 import { buildMetropolisFjordWorld } from './maps/fjord.js';
@@ -725,6 +726,7 @@ function buildClouds(preset, rng) {
   const matCloud = createCloudMaterial(preset);
   const puffGeom = new THREE.IcosahedronGeometry(1, 2);
   const cloudCenters = [];
+  const puffTransforms = [];
 
   const decks = [
     { dist: 460, alt: 138, spread: 24, count: 9, scale: 0.85 },
@@ -738,27 +740,26 @@ function buildClouds(preset, rng) {
       const cx = Math.cos(a) * d;
       const cy = r.alt + (rng() - 0.5) * r.spread;
       const cz = Math.sin(a) * d;
-      const cluster = new THREE.Group();
-      cluster.position.set(cx, cy, cz);
       const puffs = 5 + Math.floor(rng() * 3);
       for (let p = 0; p < puffs; p++) {
         const isCenter = p === 0;
         const sx = (isCenter ? 38 : 24 + rng() * 24) * r.scale;
         const sy = (isCenter ? 24 : 14 + rng() * 14) * r.scale;
         const sz = (isCenter ? 34 : 22 + rng() * 22) * r.scale;
-        const puff = new THREE.Mesh(puffGeom, matCloud);
-        puff.position.set(
-          isCenter ? 0 : (rng() - 0.5) * 62 * r.scale,
-          isCenter ? 4 * r.scale : rng() * 6 * r.scale,
-          isCenter ? 0 : (rng() - 0.5) * 48 * r.scale
-        );
-        puff.scale.set(sx, sy, sz);
-        cluster.add(puff);
+        puffTransforms.push({
+          x: cx + (isCenter ? 0 : (rng() - 0.5) * 62 * r.scale),
+          y: cy + (isCenter ? 4 * r.scale : rng() * 6 * r.scale),
+          z: cz + (isCenter ? 0 : (rng() - 0.5) * 48 * r.scale),
+          sx,
+          sy,
+          sz,
+        });
       }
-      group.add(cluster);
       cloudCenters.push({ x: cx, y: cy + 8 * r.scale, z: cz, r: 52 * r.scale });
     }
   }
+  // Pack all ~175 cloud puffs into ONE InstancedMesh draw call (Zero-Lag Optimizer!)
+  group.add(createInstancedPropBatch(puffGeom, matCloud, puffTransforms, { castShadow: false, receiveShadow: false }));
   return { group, matCloud, cloudCenters };
 }
 

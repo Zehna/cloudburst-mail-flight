@@ -716,3 +716,204 @@ export function createSoftParticleTexture() {
   ctx.fillRect(0, 0, 128, 128);
   return finalizeTexture(c, true, 1, 1);
 }
+
+/**
+ * Correlated Parisian Haussmann Limestone & Balcony Facade PBR set (map + bumpMap + emissiveMap).
+ * Eliminates flat "kotak polos" walls: renders carved ashlar stone courses, cornice moldings,
+ * tall French windows with dark iron balcony balustrades, and individually lit warm dusk panes.
+ */
+export function createHaussmannFacadeTextures() {
+  const W = 512;
+  const H = 512;
+  const colC = makeCanvas(W, H);
+  const bmpC = makeCanvas(W, H);
+  const emC = makeCanvas(W, H);
+  const ctx = colC.getContext('2d');
+  const bCtx = bmpC.getContext('2d');
+  const eCtx = emC.getContext('2d');
+
+  // Warm Parisian cream limestone base
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0.0, '#efe4ce');
+  grad.addColorStop(0.75, '#e2d4ba');
+  grad.addColorStop(1.0, '#c8b89d');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+  bCtx.fillStyle = '#909090';
+  bCtx.fillRect(0, 0, W, H);
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, W, H);
+
+  // Fine horizontal ashlar limestone block joints
+  for (let y = 0; y < H; y += 24) {
+    ctx.fillStyle = 'rgba(110, 92, 68, 0.14)';
+    ctx.fillRect(0, y, W, 2);
+    bCtx.fillStyle = '#606060';
+    bCtx.fillRect(0, y, W, 2);
+  }
+
+  // Carved horizontal stone cornice bands separating stories
+  for (const cy of [12, 138, 266, 392]) {
+    ctx.fillStyle = '#f6ecd8';
+    ctx.fillRect(0, cy, W, 9);
+    ctx.fillStyle = 'rgba(84, 68, 48, 0.34)';
+    ctx.fillRect(0, cy + 9, W, 5);
+    bCtx.fillStyle = '#dcdcdc';
+    bCtx.fillRect(0, cy, W, 9);
+    bCtx.fillStyle = '#404040';
+    bCtx.fillRect(0, cy + 9, W, 5);
+  }
+
+  // 3 upper residential floors of tall French windows + wrought-iron balconies + ground cafe arcades
+  const floorYs = [32, 160, 288];
+  const cols = 4;
+  for (let r = 0; r < floorYs.length; r++) {
+    const fy = floorYs[r];
+    for (let c = 0; c < cols; c++) {
+      const fx = 28 + c * 120;
+      const ww = 66;
+      const wh = 88;
+      // Stone recessed frame casing
+      ctx.fillStyle = '#b9a88e';
+      ctx.fillRect(fx - 5, fy - 5, ww + 10, wh + 10);
+      bCtx.fillStyle = '#464646';
+      bCtx.fillRect(fx - 3, fy - 3, ww + 6, wh + 6);
+
+      // Deterministic warm lit vs cool dusk-reflected window interiors
+      const lit = ((r * 7 + c * 13 + 3) % 5) !== 0;
+      ctx.fillStyle = lit ? '#ffcf76' : '#35485e';
+      ctx.fillRect(fx, fy, ww, wh);
+      if (lit) {
+        const wg = eCtx.createLinearGradient(fx, fy, fx, fy + wh);
+        wg.addColorStop(0, '#ffcb6b');
+        wg.addColorStop(1, '#e8963e');
+        eCtx.fillStyle = wg;
+        eCtx.fillRect(fx + 3, fy + 3, ww - 6, wh - 6);
+      }
+
+      // Dark wooden French casement mullions
+      ctx.fillStyle = '#3d342d';
+      ctx.fillRect(fx + ww * 0.5 - 2, fy, 4, wh);
+      ctx.fillRect(fx, fy + wh * 0.36, ww, 3);
+      ctx.fillRect(fx, fy + wh * 0.68, ww, 3);
+      eCtx.fillStyle = '#000000';
+      eCtx.fillRect(fx + ww * 0.5 - 2, fy, 4, wh);
+      eCtx.fillRect(fx, fy + wh * 0.36, ww, 3);
+      eCtx.fillRect(fx, fy + wh * 0.68, ww, 3);
+
+      // Ornate dark wrought-iron balcony railing across lower third
+      ctx.fillStyle = '#232830';
+      ctx.fillRect(fx - 8, fy + wh - 24, ww + 16, 4);
+      ctx.fillRect(fx - 8, fy + wh - 4, ww + 16, 4);
+      for (let bx = fx - 4; bx <= fx + ww + 4; bx += 9) {
+        ctx.fillRect(bx, fy + wh - 24, 2, 22);
+      }
+    }
+  }
+
+  // Ground-floor arched stone shopfront / bistro arcades
+  for (let c = 0; c < cols; c++) {
+    const fx = 22 + c * 120;
+    const fy = 414;
+    const ww = 78;
+    const wh = 92;
+    ctx.fillStyle = '#382a20';
+    ctx.fillRect(fx, fy, ww, wh);
+    ctx.fillStyle = '#ffbe62';
+    ctx.fillRect(fx + 6, fy + 8, ww - 12, wh - 12);
+    eCtx.fillStyle = '#f2a94b';
+    eCtx.fillRect(fx + 6, fy + 8, ww - 12, wh - 12);
+    // Warm crimson bistro awning stripe above arcade
+    ctx.fillStyle = c % 2 === 0 ? '#b8352a' : '#244f66';
+    ctx.fillRect(fx - 4, fy - 4, ww + 8, 15);
+    eCtx.fillStyle = '#000000';
+    eCtx.fillRect(fx - 4, fy - 4, ww + 8, 15);
+  }
+
+  return {
+    map: finalizeTexture(colC, true, 1, 1),
+    bumpMap: finalizeTexture(bmpC, false, 1, 1),
+    emissiveMap: finalizeTexture(emC, true, 1, 1),
+  };
+}
+
+/**
+ * Correlated Art-Deco Skyscraper Facade PBR set (map + bumpMap + emissiveMap).
+ * Renders fluted limestone/granite vertical piers, dark bronze spandrels, and crisp
+ * multi-story twilight lit office window grids for Metropolis & Alpine Fjord towers.
+ */
+export function createArtDecoFacadeTextures() {
+  const W = 512;
+  const H = 512;
+  const colC = makeCanvas(W, H);
+  const bmpC = makeCanvas(W, H);
+  const emC = makeCanvas(W, H);
+  const ctx = colC.getContext('2d');
+  const bCtx = bmpC.getContext('2d');
+  const eCtx = emC.getContext('2d');
+
+  // Rich twilight granite-and-limestone base
+  ctx.fillStyle = '#4c5968';
+  ctx.fillRect(0, 0, W, H);
+  bCtx.fillStyle = '#9a9a9a';
+  bCtx.fillRect(0, 0, W, H);
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, W, H);
+
+  // Fluted Art-Deco vertical masonry piers
+  const cols = 8;
+  const colW = W / cols;
+  for (let c = 0; c < cols; c++) {
+    const px = c * colW;
+    ctx.fillStyle = '#7c848c';
+    ctx.fillRect(px, 0, 14, H);
+    ctx.fillStyle = '#a8a296';
+    ctx.fillRect(px + 2, 0, 6, H);
+    bCtx.fillStyle = '#e0e0e0';
+    bCtx.fillRect(px, 0, 14, H);
+  }
+
+  // 10 office floors with recessed bronze spandrels & glowing twilight office panes
+  const rows = 10;
+  const rowH = H / rows;
+  for (let r = 0; r < rows; r++) {
+    const ry = r * rowH;
+    // Horizontal copper-bronze spandrel band
+    ctx.fillStyle = '#2d3743';
+    ctx.fillRect(0, ry, W, 14);
+    bCtx.fillStyle = '#505050';
+    bCtx.fillRect(0, ry, W, 14);
+
+    for (let c = 0; c < cols; c++) {
+      const wx = c * colW + 17;
+      const wy = ry + 16;
+      const ww = colW - 21;
+      const wh = rowH - 20;
+      const hash = ((r * 31 + c * 17 + r * c * 5) % 11);
+      const isWarmLit = hash < 6;
+      const isBrightLit = hash < 2;
+      if (isWarmLit) {
+        ctx.fillStyle = isBrightLit ? '#ffe6a3' : '#f2bd6b';
+        ctx.fillRect(wx, wy, ww, wh);
+        eCtx.fillStyle = isBrightLit ? '#ffdf8c' : '#d99842';
+        eCtx.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+      } else {
+        ctx.fillStyle = '#1f2e40';
+        ctx.fillRect(wx, wy, ww, wh);
+      }
+      bCtx.fillStyle = '#2a2a2a';
+      bCtx.fillRect(wx, wy, ww, wh);
+      // Center vertical window mullion
+      ctx.fillStyle = '#28323e';
+      ctx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
+      eCtx.fillStyle = '#000000';
+      eCtx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
+    }
+  }
+
+  return {
+    map: finalizeTexture(colC, true, 1, 2),
+    bumpMap: finalizeTexture(bmpC, false, 1, 2),
+    emissiveMap: finalizeTexture(emC, true, 1, 2),
+  };
+}

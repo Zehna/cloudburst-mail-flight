@@ -1,18 +1,14 @@
 /**
- * World Map 04: Coastal Metropolis & Alpine Fjord (v8 — 12 Multi-Tier Urban & Mountain Assets).
- * Contrasts golden-crowned Art-Deco coastal towers + port cranes with snow-capped Nordic fjord
- * cliffs, a 260m orange suspension bridge, animated alpine cable car, freighter & instanced pines:
- *   1. 260m Orange Art-Deco Suspension Bridge        7. Alpine Cable Car Station + Moving Gondola
- *   2. Trio of Gold-Crowned Art-Deco Skyscrapers     8. Illuminated Coastal Helipad ("H")
- *   3. Instanced Downtown Urban Skyline Streetwall   9. Nordic Passenger Ferry + Kelvin V-Wake
- *   4. Skeletal Port Container Gantry Cranes        10. Instanced Matte Alpine Spruce Pine Forest
- *   5. Ocean Container Freighter + Stacked Cargo    11. Illuminated Cliffside Highway Tunnel Portal
- *   6. Towering Snow-Capped Alpine Fjord Peaks      12. Timber Fjord Marina & Colliders
+ * World Map 04: Coastal Metropolis & Alpine Fjord (v8.1 — Museum-Craft Art-Deco & Glaciated Fjord).
+ * Uses correlated Art-Deco fluted limestone + twilight office window grid PBR (zero flat boxes!),
+ * sculpted multi-ridge craggy snow-capped Alpine Fjord peaks, 260m illuminated Orange Suspension
+ * Bridge, Port Gantry Cranes, Container Freighter, Alpine Cable Car, Nordic Ferry & Instanced Pines.
  */
 import * as THREE from '../../vendor/three.module.min.js';
 import { RUNWAY, WATER_LEVEL } from '../config.js';
 import { createInstancedPropBatch } from '../optimizer.js';
 import { createKelvinWakeMaterial } from '../shaders.js';
+import { createArtDecoFacadeTextures } from '../textures.js';
 
 export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   const { runwayLocalToWorld, getTerrainHeight } = helpers;
@@ -20,18 +16,46 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   group.name = 'MetropolisFjordWorld';
   const colliders = [];
 
-  const matBridgeOrange = new THREE.MeshStandardMaterial({ color: '#d64b27', roughness: 0.44, metalness: 0.35, envMapIntensity: 0.62 });
-  const matArtDecoStone = new THREE.MeshStandardMaterial({ color: '#cbc4b8', roughness: 0.72, metalness: 0.08, envMapIntensity: 0.42 });
-  const matSteelTower = new THREE.MeshStandardMaterial({ color: '#394c60', roughness: 0.42, metalness: 0.56, envMapIntensity: 0.75 });
-  const matGoldCrown = new THREE.MeshStandardMaterial({ color: '#f0c456', roughness: 0.22, metalness: 0.88, envMapIntensity: 1.0 });
+  const decoTex = createArtDecoFacadeTextures();
+
+  const matBridgeOrange = new THREE.MeshStandardMaterial({ color: '#d84e28', roughness: 0.40, metalness: 0.36, envMapIntensity: 0.68 });
+  const matArtDecoMain = new THREE.MeshStandardMaterial({
+    map: decoTex.map,
+    bumpMap: decoTex.bumpMap,
+    bumpScale: 0.38,
+    emissive: '#ffffff',
+    emissiveMap: decoTex.emissiveMap,
+    emissiveIntensity: 0.85,
+    roughness: 0.58,
+    metalness: 0.24,
+    envMapIntensity: 0.60,
+  });
+  const matCityBlock = new THREE.MeshStandardMaterial({
+    color: '#c2cdd8',
+    map: decoTex.map,
+    bumpMap: decoTex.bumpMap,
+    bumpScale: 0.28,
+    emissive: '#ffe09e',
+    emissiveMap: decoTex.emissiveMap,
+    emissiveIntensity: 0.72,
+    roughness: 0.62,
+    metalness: 0.30,
+    envMapIntensity: 0.55,
+  });
+  const matGoldCrown = new THREE.MeshStandardMaterial({
+    color: '#f2c858',
+    emissive: '#6e4c12',
+    emissiveIntensity: 0.45,
+    roughness: 0.22,
+    metalness: 0.88,
+    envMapIntensity: 1.0,
+  });
   const matWinLit = new THREE.MeshBasicMaterial({ color: '#ffe194' });
   const matCraneTeal = new THREE.MeshStandardMaterial({ color: '#227c85', roughness: 0.46, metalness: 0.48 });
-  const matPine = new THREE.MeshStandardMaterial({ color: '#2b593c', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.20 });
+  const matPine = new THREE.MeshStandardMaterial({ color: '#2c5c3e', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.20 });
   const matPineDark = new THREE.MeshStandardMaterial({ color: '#1f442e', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.20 });
-  const matSnowPeak = new THREE.MeshStandardMaterial({ color: '#f4f8fc', roughness: 0.90, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 });
-  const matFjordRock = new THREE.MeshStandardMaterial({ color: '#45515e', roughness: 0.95, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 });
 
-  // ── 1. 260m Monumental Orange Suspension Bridge spanning the Fjord Mouth ──
+  // ── 1. 260m Monumental Orange Suspension Bridge with Twilight Cable Lamps ──
   const brPos = runwayLocalToWorld(38, -145);
   const bridge = new THREE.Group();
   bridge.position.set(brPos.x, WATER_LEVEL, brPos.z);
@@ -50,14 +74,13 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     caisson.position.set(tx, 7, 0);
     bridge.add(caisson);
     for (const tz of [-9.5, 9.5]) {
-      // Stepped Art-Deco tower legs
       const legLow = new THREE.Mesh(new THREE.BoxGeometry(5.6, 56, 5.6), matBridgeOrange);
       legLow.position.set(tx, 38, tz);
       legLow.castShadow = true;
       const legHigh = new THREE.Mesh(new THREE.BoxGeometry(4.2, 46, 4.2), matBridgeOrange);
       legHigh.position.set(tx, 86, tz);
       legHigh.castShadow = true;
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 8), new THREE.MeshBasicMaterial({ color: '#ff4236' }));
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.15, 8, 8), new THREE.MeshBasicMaterial({ color: '#ff4a38' }));
       beacon.position.set(tx, 110.5, tz);
       bridge.add(legLow, legHigh, beacon);
     }
@@ -67,24 +90,32 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
       bridge.add(strut);
     }
   }
-  const cableMat = new THREE.MeshBasicMaterial({ color: '#de5530' });
+  const cableMat = new THREE.MeshBasicMaterial({ color: '#e45c32' });
+  const lampG = new THREE.SphereGeometry(0.62, 6, 6);
   for (const tz of [-9.5, 9.5]) {
     const pts = [];
     for (let k = 0; k <= 18; k++) {
       const t = k / 18;
       const x = -78 + t * 156;
       const sag = Math.pow((t - 0.5) * 2, 2);
-      pts.push(new THREE.Vector3(x, 48 + sag * 60, tz));
+      const y = 48 + sag * 60;
+      pts.push(new THREE.Vector3(x, y, tz));
+      // Warm suspension cable pearls & deck lamps
+      if (k % 2 === 1) {
+        const pearl = new THREE.Mesh(lampG, matWinLit);
+        pearl.position.set(x, y + 0.9, tz);
+        bridge.add(pearl);
+      }
     }
     bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.72, 6, false), cableMat));
   }
   group.add(bridge);
 
-  // ── 2. Trio of Gold-Crowned Art-Deco Skyscrapers + Instanced Downtown Skyline ──
+  // ── 2. Trio of Gold-Crowned Art-Deco Skyscrapers + Instanced Glittering Downtown Skyline ──
   const towerSpecs = [
-    { u: 78, v: -48, h: 108, w: 19 },
-    { u: 106, v: -22, h: 86, w: 17 },
-    { u: 68, v: -12, h: 74, w: 16 },
+    { u: 78, v: -48, h: 112, w: 19 },
+    { u: 106, v: -22, h: 88, w: 17 },
+    { u: 68, v: -12, h: 76, w: 16 },
   ];
   for (const ts of towerSpecs) {
     const wp = runwayLocalToWorld(ts.u, ts.v);
@@ -93,25 +124,30 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     sk.position.set(wp.x, wy, wp.z);
     sk.rotation.y = RUNWAY.headingRad;
 
-    // 4-tier Art-Deco setback silhouette + proud golden crown & beacon spire
-    const t1 = new THREE.Mesh(new THREE.BoxGeometry(ts.w, ts.h * 0.52, ts.w), matArtDecoStone);
-    t1.position.y = ts.h * 0.26;
+    const t1 = new THREE.Mesh(new THREE.BoxGeometry(ts.w, ts.h * 0.54, ts.w), matArtDecoMain);
+    t1.position.y = ts.h * 0.27;
     t1.castShadow = true;
-    const t2 = new THREE.Mesh(new THREE.BoxGeometry(ts.w * 0.76, ts.h * 0.28, ts.w * 0.76), matSteelTower);
-    t2.position.y = ts.h * 0.64;
-    const t3 = new THREE.Mesh(new THREE.BoxGeometry(ts.w * 0.52, ts.h * 0.14, ts.w * 0.52), matArtDecoStone);
-    t3.position.y = ts.h * 0.84;
-    const crown = new THREE.Mesh(new THREE.ConeGeometry(ts.w * 0.34, ts.h * 0.18, 4), matGoldCrown);
+    const collar1 = new THREE.Mesh(new THREE.BoxGeometry(ts.w * 1.04, 1.4, ts.w * 1.04), matGoldCrown);
+    collar1.position.y = ts.h * 0.54;
+
+    const t2 = new THREE.Mesh(new THREE.BoxGeometry(ts.w * 0.76, ts.h * 0.26, ts.w * 0.76), matArtDecoMain);
+    t2.position.y = ts.h * 0.67;
+    const collar2 = new THREE.Mesh(new THREE.BoxGeometry(ts.w * 0.80, 1.2, ts.w * 0.80), matGoldCrown);
+    collar2.position.y = ts.h * 0.80;
+
+    const t3 = new THREE.Mesh(new THREE.BoxGeometry(ts.w * 0.52, ts.h * 0.12, ts.w * 0.52), matArtDecoMain);
+    t3.position.y = ts.h * 0.86;
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(ts.w * 0.34, ts.h * 0.16, 4), matGoldCrown);
     crown.rotation.y = Math.PI * 0.25;
-    crown.position.y = ts.h * 0.98;
-    const litRibbon = new THREE.Mesh(new THREE.BoxGeometry(ts.w * 0.78, ts.h * 0.22, ts.w * 0.78), matWinLit);
-    litRibbon.position.y = ts.h * 0.64;
-    sk.add(t1, t2, litRibbon, t3, crown);
+    crown.position.y = ts.h * 0.99;
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 11, 6), matGoldCrown);
+    spire.position.y = ts.h * 1.07 + 4.5;
+    sk.add(t1, collar1, t2, collar2, t3, crown, spire);
     group.add(sk);
-    colliders.push({ label: 'Art-Deco Tower', type: 'cylinder', x: wp.x, z: wp.z, yMin: wy, yMax: wy + ts.h + 12, radius: ts.w * 0.58 });
+    colliders.push({ label: 'Art-Deco Tower', type: 'cylinder', x: wp.x, z: wp.z, yMin: wy, yMax: wy + ts.h + 14, radius: ts.w * 0.58 });
   }
 
-  // Instanced flanking coastal urban skyline blocks (anti-void streetwall depth, 1 draw call!)
+  // Instanced glittering twilight downtown skyline blocks (1 draw call!)
   const cityBlocks = [];
   for (let i = 0; i < 22; i++) {
     const u = 62 + (i % 4) * 20 + rng() * 6;
@@ -119,10 +155,10 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     const wp = runwayLocalToWorld(u, v);
     const wy = getTerrainHeight(wp.x, wp.z);
     if (wy < 4) continue;
-    const bh = 22 + rng() * 34;
+    const bh = 24 + rng() * 34;
     cityBlocks.push({ x: wp.x, y: wy + bh * 0.5 - 1.5, z: wp.z, ry: RUNWAY.headingRad, sx: 13 + rng() * 4, sy: bh, sz: 13 + rng() * 4 });
   }
-  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matSteelTower, cityBlocks, { castShadow: true }));
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matCityBlock, cityBlocks, { castShadow: true }));
 
   // ── 3. Port Container Gantry Cranes + Ocean Container Freighter ──
   const portPos = runwayLocalToWorld(112, 84);
@@ -141,7 +177,6 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     group.add(crane);
   }
 
-  // Ocean Container Freighter Ship with stacked multi-color shipping containers
   const freighter = new THREE.Group();
   const frPos = runwayLocalToWorld(148, 120);
   freighter.position.set(frPos.x, WATER_LEVEL + 1.2, frPos.z);
@@ -164,25 +199,62 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   }
   group.add(freighter);
 
-  // ── 4. Towering Snow-Capped Alpine Fjord Peaks framing the West & North Horizons ──
+  // ── 4. Sculpted Craggy Snow-Capped Glaciated Alpine Fjord Peaks (Zero Smooth Cones!) ──
+  function makeAlpinePeak(radius, height, seed) {
+    const g = new THREE.CylinderGeometry(radius * 0.08, radius, height, 14, 6);
+    const p = g.attributes.position;
+    const cols = new Float32Array(p.count * 3);
+    const cPineBase = new THREE.Color('#2d4742').lerp(new THREE.Color(preset.fogColor), 0.25);
+    const cGranite = new THREE.Color('#4a5869').lerp(new THREE.Color(preset.fogColor), 0.22);
+    const cSnow = new THREE.Color('#f7f4f0').lerp(new THREE.Color(preset.sunColor), 0.14);
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i < p.count; i++) {
+      const vx = p.getX(i);
+      const vy = p.getY(i);
+      const vz = p.getZ(i);
+      const hNorm = (vy + height * 0.5) / height;
+      const ang = Math.atan2(vz, vx);
+      const crag =
+        Math.sin(ang * 3.0 + seed) * 0.24 +
+        Math.cos(ang * 5.0 - seed * 1.4) * 0.15 +
+        Math.sin(ang * 8.0 + hNorm * 6.0) * 0.07;
+      const rx = vx * (1 + crag * (1.0 - hNorm * 0.25));
+      const rz = vz * (1 - crag * 0.65);
+      const ry = vy + Math.sin(ang * 4.0 + seed) * height * 0.06 * hNorm;
+      p.setXYZ(i, rx, ry, rz);
+
+      const snowLine = 0.56 + Math.sin(ang * 5.0 + seed) * 0.10 + Math.cos(ang * 9.0) * 0.05;
+      if (hNorm > snowLine) {
+        tmp.copy(cGranite).lerp(cSnow, Math.min(1, (hNorm - snowLine) / 0.16));
+      } else if (hNorm < 0.28) {
+        tmp.copy(cPineBase).lerp(cGranite, hNorm / 0.28);
+      } else {
+        tmp.copy(cGranite);
+      }
+      cols[i * 3] = tmp.r;
+      cols[i * 3 + 1] = tmp.g;
+      cols[i * 3 + 2] = tmp.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    g.computeVertexNormals();
+    return new THREE.Mesh(
+      g,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0, flatShading: true, envMapIntensity: 0.20 })
+    );
+  }
+
   const peakSpecs = [
-    { x: -340, z: -560, r: 220, h: 255 },
-    { x: -75, z: -840, r: 260, h: 295 },
-    { x: 320, z: -780, r: 245, h: 265 },
-    { x: -490, z: -220, r: 205, h: 215 },
+    { x: -340, z: -560, r: 235, h: 245, seed: 0.8 },
+    { x: -65, z: -850, r: 275, h: 290, seed: 2.1 },
+    { x: 325, z: -790, r: 255, h: 258, seed: 3.7 },
+    { x: -495, z: -220, r: 215, h: 210, seed: 5.2 },
   ];
   for (const pk of peakSpecs) {
-    const pg = new THREE.Group();
-    pg.position.set(pk.x, -16, pk.z);
-    const rock = new THREE.Mesh(new THREE.ConeGeometry(pk.r, pk.h, 7, 2), matFjordRock);
-    rock.position.y = pk.h * 0.5;
-    rock.scale.set(1.25, 1.0, 0.85);
-    const capH = pk.h * 0.42;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(pk.r * 0.43, capH, 7, 1), matSnowPeak);
-    cap.position.y = pk.h - capH * 0.48;
-    cap.scale.set(1.26, 1.0, 0.86);
-    pg.add(rock, cap);
-    group.add(pg);
+    const peak = makeAlpinePeak(pk.r, pk.h, pk.seed);
+    peak.position.set(pk.x, pk.h * 0.44 - 16, pk.z);
+    peak.scale.set(1.28, 1.0, 0.86);
+    group.add(peak);
   }
 
   // ── 5. Alpine Cable Car Station + Animated Moving Red Gondola ──
@@ -203,7 +275,7 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   gondola.add(gCab, gWin);
   group.add(gondola);
 
-  // ── 6. Coastal Helipad ("H") & Illuminated Highway Tunnel Portal ──
+  // ── 6. Coastal Helipad ("H") ──
   const heliPos = runwayLocalToWorld(-30, 44);
   const heliY = Math.max(26, getTerrainHeight(heliPos.x, heliPos.z) + 0.35);
   const heliPad = new THREE.Group();
@@ -240,7 +312,7 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     const v = (rng() - 0.5) * 310;
     if (Math.abs(u) < 36 && Math.abs(v) < 140) continue;
     if (Math.abs(u) < 46 && v > 72) continue;
-    if (u > 50 && v > -105 && v < 45) continue; // Keep downtown skyline zone clear
+    if (u > 50 && v > -105 && v < 45) continue;
     const wp = runwayLocalToWorld(u, v);
     const wy = getTerrainHeight(wp.x, wp.z);
     if (wy < 6 || wy > 46) continue;
@@ -252,7 +324,6 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   group.add(createInstancedPropBatch(new THREE.ConeGeometry(1, 1, 6), matPine, pineTop));
 
   function update(simTime) {
-    // Deterministic alpine cable car ping-pong along fjord cliff
     const t = Math.sin(simTime * 0.22) * 0.5 + 0.5;
     gondola.position.set(
       ccLow.x + (ccHigh.x - ccLow.x) * t,
@@ -260,7 +331,6 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
       ccLow.z + (ccHigh.z - ccLow.z) * t
     );
 
-    // Nordic ferry gliding across the fjord mouth under the orange bridge
     wakeMat.uniforms.uTime.value = simTime;
     const a = simTime * 0.12 + 0.6;
     const fx = brPos.x - 18 + Math.cos(a) * 65;

@@ -614,21 +614,21 @@ function applyShotPreset(shot) {
     state.elapsed = 78.4;
     state.speed = 68; // ~132 kt
     state.throttle = 0.82;
-    // Panoramic open brass cockpit framing Giant Sea Torii + Snow-Capped Mt. Fuji + 5-Tier Pagoda!
+    // Panoramic open brass cockpit framing Giant Sea Torii + Snow-Capped Mt. Fuji + 5-Tier Pagoda on exact 3.5 deg PAPI glideslope!
     const isJapan = currentMapSpec.id === 'japan';
     const pos = isJapan ? runwayLocalToWorld(-2, 295) : runwayLocalToWorld(-2, 265);
     state.x = pos.x;
-    state.y = isJapan ? 30.5 : 56;
+    state.y = isJapan ? 41.5 : 56;
     state.z = pos.z;
     state.yaw = RUNWAY.headingRad;
-    state.pitch = isJapan ? -0.015 : -0.04;
+    state.pitch = isJapan ? -0.045 : -0.04;
     state.roll = 0.025;
     aircraft.update(state, timeSec, 'cockpit', true);
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
       fov: 62,
       pos: new THREE.Vector3(0, 1.52, 0.66).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(0, isJapan ? 1.12 : 1.03, -18).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(0, isJapan ? 1.04 : 1.03, -18).applyMatrix4(aircraft.group.matrixWorld),
       rollUp: new THREE.Vector3(0, 1, 0).applyQuaternion(aircraft.group.quaternion),
     };
     return;
@@ -649,21 +649,21 @@ function applyShotPreset(shot) {
     state.speed = 54; // ~105 kt approach speed
     state.throttle = 0.62;
     // Paris Seine Horizon Golden Dusk final approach in Twin-Boom Mirage-36!
-    // Frames Eiffel Tower + Volumetric Beacon, Arc de Triomphe, Cathedral, Haussmann, Seine Bridges & PAPI 2W/2R!
-    const pos = runwayLocalToWorld(-4, 178);
+    // Exact 3.5 deg glideslope (2 white / 2 red PAPI) with full Eiffel Tower + beacon cleanly below HUD!
+    const pos = runwayLocalToWorld(-3, 166);
     state.x = pos.x;
-    state.y = 35.8;
+    state.y = 33.7;
     state.z = pos.z;
     state.yaw = RUNWAY.headingRad - 0.02;
     state.pitch = -0.056;
-    state.roll = -0.08;
+    state.roll = -0.06;
     aircraft.update(state, timeSec, 'chase', true);
     vfx.seedTrails(aircraft);
     aircraft.group.updateMatrixWorld(true);
     shotCamOverride = {
-      fov: 54,
-      pos: new THREE.Vector3(-4.2, 4.6, 15.2).applyMatrix4(aircraft.group.matrixWorld),
-      look: new THREE.Vector3(8.5, 4.2, -88).applyMatrix4(aircraft.group.matrixWorld),
+      fov: 55,
+      pos: new THREE.Vector3(-4.0, 4.4, 15.2).applyMatrix4(aircraft.group.matrixWorld),
+      look: new THREE.Vector3(7.5, 4.6, -88).applyMatrix4(aircraft.group.matrixWorld),
     };
     return;
   }
@@ -712,15 +712,15 @@ function applyShotPreset(shot) {
       r.cleared = true;
       r.group.visible = false;
     });
-    const parkPos = runwayLocalToWorld(-4, 56);
+    const parkPos = runwayLocalToWorld(-8, 56);
     state.x = parkPos.x;
-    state.y = RUNWAY.elevation + (currentPlaneSpec.id === 'albatross' ? 1.55 : 2.15);
+    state.y = RUNWAY.elevation + (currentPlaneSpec.id === 'albatross' ? 1.45 : 2.15);
     state.z = parkPos.z;
-    state.yaw = RUNWAY.headingRad - 0.56;
-    state.pitch = 0.03;
+    state.yaw = RUNWAY.headingRad - 2.35;
+    state.pitch = 0.02;
     state.roll = 0;
     state.speed = 0;
-    state.throttle = 0.18;
+    state.throttle = 0.24;
     state.cargoCount = 4;
     state.onRunway = true;
     state.ringsCleared = 12;
@@ -749,12 +749,12 @@ function applyShotPreset(shot) {
     };
     aircraft.update(state, timeSec, 'chase', true);
     aircraft.group.updateMatrixWorld(true);
-    const camPos = runwayLocalToWorld(-18, 84);
-    const lookPt = runwayLocalToWorld(38, -22);
+    const camPos = runwayLocalToWorld(-20, 86);
+    const lookPt = runwayLocalToWorld(44, -22);
     shotCamOverride = {
       fov: 50,
       pos: new THREE.Vector3(camPos.x, RUNWAY.elevation + 6.4, camPos.z),
-      look: new THREE.Vector3(lookPt.x, RUNWAY.elevation + 15.5, lookPt.z),
+      look: new THREE.Vector3(lookPt.x, RUNWAY.elevation + 15.8, lookPt.z),
     };
     return;
   }
