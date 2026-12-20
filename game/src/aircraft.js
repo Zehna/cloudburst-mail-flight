@@ -121,6 +121,8 @@ export function createAircraft() {
     roughness: 0.72,
     metalness: 0.04,
     envMapIntensity: 0.28,
+    emissive: '#59422b',
+    emissiveIntensity: 0.42,
   });
   const matVermilion = new THREE.MeshStandardMaterial({
     color: '#d93f2b',

@@ -209,12 +209,14 @@ function createTerrainMaterial(terrainTex, cloudTimeUniform) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-         // Sharp terraced volcanic strata on steep cliff faces (normal.y < 0.78)
+         // Sculpted volcanic basalt & warm ochre cliff strata on steep faces (normal.y < 0.78)
          float cliffMask = smoothstep(0.84, 0.58, vTerrainWNorm.y) * smoothstep(1.2, 3.6, vTerrainWPos.y);
-         float strata = sin(vTerrainWPos.y * 1.35 + tNoise(vTerrainWPos.xz * 0.045) * 4.2) * 0.5 + 0.5;
-         float microRock = tNoise(vTerrainWPos.xz * 0.26 + vTerrainWPos.y * 0.35);
-         vec3 rockCol = mix(vec3(0.36, 0.27, 0.21), vec3(0.74, 0.55, 0.38), strata * 0.70 + microRock * 0.30);
-         diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, cliffMask * 0.90);
+         float cliffWarp = tNoise(vTerrainWPos.xz * 0.032) * 3.8 + tNoise(vTerrainWPos.xz * 0.095) * 1.4;
+         float strata = sin(vTerrainWPos.y * 0.46 + cliffWarp) * 0.5 + 0.5;
+         float microRock = tNoise(vTerrainWPos.xz * 0.18 + vTerrainWPos.y * 0.22);
+         float cragPatch = tNoise(vTerrainWPos.xz * 0.045 + 7.3);
+         vec3 rockCol = mix(vec3(0.39, 0.30, 0.24), vec3(0.64, 0.49, 0.37), strata * 0.38 + microRock * 0.34 + cragPatch * 0.28);
+         diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, cliffMask * 0.88);
 
          // Dappled painterly meadow variation on terraced plateaus
          float meadowVar = tNoise(vTerrainWPos.xz * 0.048) * 0.65 + tNoise(vTerrainWPos.xz * 0.17) * 0.35;
@@ -302,39 +304,55 @@ function buildIslandMesh(isl, terrainMat) {
   return mesh;
 }
 
-/** Build jagged sculpted volcanic horizon peaks (replaces smooth round dome mounds!). */
+/** Build organic distant volcanic caldera ridges (misty atmospheric silhouettes, never pointy cones). */
 function buildJaggedHorizonIslands(preset, rng) {
   const group = new THREE.Group();
-  const farColor = new THREE.Color('#648d94').lerp(new THREE.Color(preset.fogColor), 0.38);
+  const farColor = new THREE.Color('#5a7e8a').lerp(new THREE.Color(preset.fogColor), 0.56);
   const matFar = new THREE.MeshStandardMaterial({
     color: farColor,
-    roughness: 0.96,
+    roughness: 0.98,
     metalness: 0.0,
     flatShading: true,
-    envMapIntensity: 0.20,
+    envMapIntensity: 0.14,
   });
+
+  function makeVolcanicRidge(topR, botR, h, seed) {
+    const g = new THREE.CylinderGeometry(topR, botR, h, 9, 2);
+    const p = g.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      const vx = p.getX(k);
+      const vy = p.getY(k);
+      const vz = p.getZ(k);
+      const ang = Math.atan2(vz, vx);
+      const ridge = Math.sin(ang * 2.0 + seed) * 0.24 + Math.cos(ang * 3.0 - seed * 1.3) * 0.14;
+      const topMask = clamp((vy + h * 0.5) / h, 0, 1);
+      p.setXYZ(k, vx * (1 + ridge * 0.35), vy + ridge * h * 0.28 * topMask, vz * (1 - ridge * 0.22));
+    }
+    g.computeVertexNormals();
+    return g;
+  }
 
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2 + 0.16;
-    const d = 1340 + rng() * 320;
+    const d = 1420 + rng() * 340;
     const ig = new THREE.Group();
-    ig.position.set(Math.cos(a) * d, -10, Math.sin(a) * d);
+    ig.position.set(Math.cos(a) * d, -12, Math.sin(a) * d);
 
-    // Jagged multi-ridge volcanic spire + shoulder buttresses
-    const mainR = 110 + rng() * 95;
-    const mainH = 75 + rng() * 95;
-    const mainPeak = new THREE.Mesh(new THREE.ConeGeometry(mainR, mainH, 7, 2), matFar);
-    mainPeak.position.y = mainH * 0.42;
-    mainPeak.scale.set(1.25, 1.0, 0.82);
+    // Broad volcanic caldera ridge + flanking headland shoulders
+    const mainR = 145 + rng() * 115;
+    const mainH = 44 + rng() * 44;
+    const mainPeak = new THREE.Mesh(makeVolcanicRidge(mainR * 0.28, mainR, mainH, i * 1.7), matFar);
+    mainPeak.position.y = mainH * 0.44;
+    mainPeak.scale.set(1.45, 1.0, 0.78);
     mainPeak.rotation.y = rng() * Math.PI;
     ig.add(mainPeak);
 
     for (const side of [-1, 1]) {
-      const subR = mainR * (0.55 + rng() * 0.25);
-      const subH = mainH * (0.45 + rng() * 0.30);
-      const sub = new THREE.Mesh(new THREE.ConeGeometry(subR, subH, 6, 1), matFar);
-      sub.position.set(side * mainR * 0.65, subH * 0.38, (rng() - 0.5) * 45);
-      sub.scale.set(1.15, 1.0, 0.85);
+      const subR = mainR * (0.58 + rng() * 0.26);
+      const subH = mainH * (0.42 + rng() * 0.28);
+      const sub = new THREE.Mesh(makeVolcanicRidge(subR * 0.34, subR, subH, i * 2.3 + side), matFar);
+      sub.position.set(side * mainR * 0.85, subH * 0.38, (rng() - 0.5) * 55);
+      sub.scale.set(1.3, 1.0, 0.82);
       ig.add(sub);
     }
     group.add(ig);

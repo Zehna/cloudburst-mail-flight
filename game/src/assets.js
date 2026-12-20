@@ -234,6 +234,42 @@ export function buildSeaplaneHangarAsset(mats) {
   header.position.set(-10.1, 8.6, 0);
   hangar.add(header);
 
+  // South & North gable architectural detail (visible on final approach & title vista)
+  for (const gz of [-11.12, 11.12]) {
+    const beltBeam = new THREE.Mesh(new THREE.BoxGeometry(20.6, 0.75, 0.48), mats.wood);
+    beltBeam.position.set(0, 9.6, gz);
+    hangar.add(beltBeam);
+
+    // Twin timber corner pilasters
+    for (const px of [-9.4, 9.4]) {
+      const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.85, 9.4, 0.52), mats.wood);
+      pilaster.position.set(px, 5.2, gz);
+      hangar.add(pilaster);
+    }
+
+    // Coastal crimson identification stripe + twin lit workshop windows
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(17.6, 0.62, 0.14),
+      new THREE.MeshStandardMaterial({ color: '#c8422c', roughness: 0.72, metalness: 0.04, envMapIntensity: 0.28 })
+    );
+    stripe.position.set(0, 7.6, gz);
+    hangar.add(stripe);
+
+    for (const wx of [-4.6, 0, 4.6]) {
+      const wFrame = new THREE.Mesh(new THREE.BoxGeometry(3.1, 2.3, 0.32), mats.wood);
+      wFrame.position.set(wx, 5.1, gz);
+      hangar.add(wFrame);
+      const wPane = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.75, 0.38), mats.warmGlow);
+      wPane.position.set(wx, 5.1, gz);
+      hangar.add(wPane);
+    }
+
+    // Timber service door on south gable right side + louvered attic vent
+    const ventBox = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.3, 0.42), mats.iron);
+    ventBox.position.set(0, 11.6, gz * 0.99);
+    hangar.add(ventBox);
+  }
+
   // Corrugated arched teal roof + ridge vent cap
   const roof = new THREE.Mesh(new THREE.CylinderGeometry(12.6, 12.6, 24.4, 16, 1, false, 0, Math.PI), mats.roofTeal);
   roof.rotation.set(Math.PI * 0.5, 0, Math.PI * 0.5);
