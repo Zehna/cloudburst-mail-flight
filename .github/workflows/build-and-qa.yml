@@ -1,0 +1,78 @@
+name: Build, WebGL2 Screenshot QA & Makefun Bundle
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  verify-and-capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify offline constraints & dual-file Three.js
+        run: |
+          set -e
+          test -f game/index.html
+          test -f game/vendor/three.module.min.js
+          test -f game/vendor/three.core.min.js
+          test -f vendor/makefun-game.ts
+          ACTUAL_SHA=$(sha256sum vendor/makefun-game.ts | awk '{print $1}')
+          EXPECTED_SHA="dc67187521b24025ff952f8c231485a6eb92d6d71d29edd2a08154ffb4376129"
+          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+            echo "ERROR: vendor/makefun-game.ts SHA-256 mismatch! Got $ACTUAL_SHA"
+            exit 1
+          fi
+          COUNT=$(find game | wc -l)
+          BYTES=$(du -sb game | awk '{print $1}')
+          echo "game/ files+dirs: $COUNT (max 993), bytes: $BYTES (max 50331648)"
+          test "$COUNT" -le 993
+          test "$BYTES" -le 50331648
+          if grep -rnE "https?://|importmap" game/index.html game/src/; then
+            echo "ERROR: External URL or importmap detected in game/!"
+            exit 1
+          fi
+          echo "Offline & kit integrity checks passed."
+
+      - name: Install Playwright & Chromium (outside game/)
+        run: |
+          mkdir -p /tmp/pw-qa && cd /tmp/pw-qa
+          npm init -y >/dev/null
+          npm install --no-save playwright
+          npx playwright install chromium
+          npx playwright install-deps chromium
+
+      - name: Capture 4 WebGL2 Screenshots (SwiftShader)
+        env:
+          NODE_PATH: /tmp/pw-qa/node_modules
+        run: |
+          mkdir -p screenshots
+          node scripts/capture-shots.mjs
+          ls -la screenshots/
+
+      - name: Deterministic Double-Run Check (main.ts)
+        run: |
+          rm -rf /tmp/out1 /tmp/out2 && mkdir -p /tmp/out1 /tmp/out2
+          MAKEFUN_OUTPUT_DIR=/tmp/out1 node main.ts
+          MAKEFUN_OUTPUT_DIR=/tmp/out2 node main.ts
+          diff -ru /tmp/out1 /tmp/out2
+          test -f /tmp/out1/dossier.json
+          ls -lh /tmp/out1/dossier.json /tmp/out1/screenshots/
+          echo "Deterministic output verified!"
+
+      - name: Upload Screenshots & Dossier Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudburst-mail-qa-bundle
+          path: |
+            screenshots/
+            /tmp/out1/dossier.json
+          retention-days: 7

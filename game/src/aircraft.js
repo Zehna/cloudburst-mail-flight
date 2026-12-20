@@ -1,0 +1,774 @@
+/**
+ * Procedural "Kestrel M-4" float biplane seaplane with sculpted wings, twin pontoons,
+ * 7-cylinder radial engine, animated control surfaces, spinning propeller blur disc,
+ * stylized pilot + fluttering scarf, and six live backlit brass 3D cockpit instruments.
+ */
+import * as THREE from '../vendor/three.module.min.js';
+import {
+  createDialTexture,
+  createFuselageTexture,
+  createPropBlurTexture,
+  createWingTexture,
+} from './textures.js';
+import { wrapDeg360 } from './random.js';
+
+function createAirfoilGeometry(span, chord, thickness) {
+  const s = new THREE.Shape();
+  s.moveTo(-chord * 0.5, 0);
+  s.bezierCurveTo(-chord * 0.35, thickness * 0.95, chord * 0.12, thickness * 0.85, chord * 0.5, 0.01);
+  s.bezierCurveTo(chord * 0.15, -thickness * 0.22, -chord * 0.32, -thickness * 0.28, -chord * 0.5, 0);
+  const geom = new THREE.ExtrudeGeometry(s, {
+    depth: span,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.06,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  // Orient span along X axis, leading edge along -Z
+  geom.translate(0, 0, -span * 0.5);
+  geom.rotateY(Math.PI * 0.5);
+  geom.computeVertexNormals();
+  return geom;
+}
+
+function drawDialBase(ctx, s, label) {
+  const c = s * 0.5;
+  ctx.clearRect(0, 0, s, s);
+  // Warm antique cream-amber backlit dial face
+  const g = ctx.createRadialGradient(c, c * 0.85, s * 0.06, c, c, s * 0.49);
+  g.addColorStop(0, '#2a2219');
+  g.addColorStop(0.75, '#19140f');
+  g.addColorStop(1, '#0e0b08');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(c, c, c - 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle warm backlight glow ring
+  const glow = ctx.createRadialGradient(c, c, s * 0.24, c, c, s * 0.47);
+  glow.addColorStop(0, 'rgba(255, 198, 102, 0.0)');
+  glow.addColorStop(1, 'rgba(255, 186, 82, 0.20)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(c, c, c - 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(245, 195, 108, 0.45)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(c, c, c - 7, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (label) {
+    ctx.fillStyle = '#f2d394';
+    ctx.font = `bold ${Math.round(s * 0.095)}px ui-monospace, monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText(label, c, s * 0.34);
+  }
+}
+
+function drawNeedle(ctx, c, angleRad, len, color = '#ff8b3d', width = 5) {
+  ctx.save();
+  ctx.translate(c, c);
+  ctx.rotate(angleRad);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, len * 0.22);
+  ctx.lineTo(0, -len);
+  ctx.stroke();
+  ctx.fillStyle = '#f6d27a';
+  ctx.beginPath();
+  ctx.arc(0, 0, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+export function createAircraft() {
+  const root = new THREE.Group();
+  root.name = 'KestrelM4Biplane';
+
+  const fuselageTex = createFuselageTexture();
+  const wingTex = createWingTexture();
+  const blurTex = createPropBlurTexture();
+
+  const matFuselage = new THREE.MeshStandardMaterial({
+    map: fuselageTex,
+    roughness: 0.42,
+    metalness: 0.14,
+  });
+  const matWing = new THREE.MeshStandardMaterial({
+    map: wingTex,
+    roughness: 0.52,
+    metalness: 0.06,
+  });
+  const matVermilion = new THREE.MeshStandardMaterial({
+    color: '#d93f2b',
+    roughness: 0.36,
+    metalness: 0.22,
+  });
+  const matCream = new THREE.MeshStandardMaterial({
+    color: '#f5ebd6',
+    roughness: 0.48,
+    metalness: 0.08,
+  });
+  const matWood = new THREE.MeshStandardMaterial({
+    color: '#7c4e2a',
+    roughness: 0.55,
+    metalness: 0.06,
+  });
+  const matBrass = new THREE.MeshStandardMaterial({
+    color: '#d7a84a',
+    roughness: 0.28,
+    metalness: 0.85,
+  });
+  const matSteel = new THREE.MeshStandardMaterial({
+    color: '#6e7782',
+    roughness: 0.32,
+    metalness: 0.82,
+  });
+  const matDark = new THREE.MeshStandardMaterial({
+    color: '#22262e',
+    roughness: 0.55,
+    metalness: 0.4,
+  });
+  const matLeather = new THREE.MeshStandardMaterial({
+    color: '#4e2c1a',
+    roughness: 0.72,
+    metalness: 0.05,
+  });
+  const matGlass = new THREE.MeshPhysicalMaterial({
+    color: '#c9efff',
+    transparent: true,
+    opacity: 0.34,
+    roughness: 0.08,
+    metalness: 0.1,
+    side: THREE.DoubleSide,
+  });
+
+  // ── Tapered Sculpted Fuselage (Lathe profile along -Z forward) ──
+  const fusePts = [
+    new THREE.Vector2(0.05, -4.3),  // tail cone tip
+    new THREE.Vector2(0.32, -3.5),
+    new THREE.Vector2(0.56, -2.2),
+    new THREE.Vector2(0.76, -0.8),
+    new THREE.Vector2(0.84, 0.4),   // cockpit widest ring
+    new THREE.Vector2(0.88, 1.8),   // engine mount
+    new THREE.Vector2(0.82, 2.75),  // cowling nose
+    new THREE.Vector2(0.58, 2.95),
+    new THREE.Vector2(0.0, 2.98),
+  ];
+  const fuseGeom = new THREE.LatheGeometry(fusePts, 20);
+  // Lathe revolves around +Y; rotate so nose points -Z
+  fuseGeom.rotateX(-Math.PI * 0.5);
+  fuseGeom.scale(0.92, 1.04, 1.0);
+  const fuselage = new THREE.Mesh(fuseGeom, matFuselage);
+  fuselage.castShadow = true;
+  fuselage.receiveShadow = true;
+  root.add(fuselage);
+
+  // Bronze engine cowling ring
+  const cowlGeom = new THREE.TorusGeometry(0.78, 0.12, 10, 24);
+  const cowl = new THREE.Mesh(cowlGeom, matBrass);
+  cowl.position.set(0, 0, -2.72);
+  cowl.castShadow = true;
+  root.add(cowl);
+
+  // Vermilion lower nose apron & dorsal fairing
+  const noseCap = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.85, 0.9, 18), matVermilion);
+  noseCap.rotation.x = Math.PI * 0.5;
+  noseCap.position.set(0, 0.0, -2.35);
+  noseCap.castShadow = true;
+  root.add(noseCap);
+
+  // 7-cylinder radial engine poking out behind cowling
+  const engineGroup = new THREE.Group();
+  engineGroup.position.set(0, 0, -2.68);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.55, 8), matSteel);
+    cyl.position.set(Math.cos(a) * 0.44, Math.sin(a) * 0.44, 0);
+    cyl.rotation.z = a - Math.PI * 0.5;
+    engineGroup.add(cyl);
+    const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 8), matDark);
+    fin.position.set(Math.cos(a) * 0.58, Math.sin(a) * 0.58, 0);
+    fin.rotation.z = a - Math.PI * 0.5;
+    engineGroup.add(fin);
+  }
+  root.add(engineGroup);
+
+  // Twin side exhaust manifold pipes
+  for (const side of [-1, 1]) {
+    const pipeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.62, -0.35, -2.4),
+      new THREE.Vector3(side * 0.88, -0.45, -1.6),
+      new THREE.Vector3(side * 0.86, -0.42, -0.4),
+      new THREE.Vector3(side * 0.78, -0.38, 0.5),
+    ]);
+    const pipe = new THREE.Mesh(new THREE.TubeGeometry(pipeCurve, 12, 0.065, 8, false), matSteel);
+    root.add(pipe);
+  }
+
+  // ── Propeller & Radial Blur Disc ──
+  const propGroup = new THREE.Group();
+  propGroup.position.set(0, 0, -3.14);
+  const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.56, 14), matBrass);
+  spinner.rotation.x = -Math.PI * 0.5;
+  spinner.position.z = -0.18;
+  propGroup.add(spinner);
+
+  const bladeGeom = new THREE.BoxGeometry(2.85, 0.22, 0.05);
+  const blade = new THREE.Mesh(bladeGeom, matWood);
+  blade.castShadow = true;
+  propGroup.add(blade);
+  const tipMat = matVermilion;
+  for (const s of [-1, 1]) {
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.225, 0.055), tipMat);
+    tip.position.x = s * 1.32;
+    propGroup.add(tip);
+  }
+  const blurDisc = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.05, 3.05),
+    new THREE.MeshBasicMaterial({ map: blurTex, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+  );
+  blurDisc.position.z = 0.04;
+  propGroup.add(blurDisc);
+  root.add(propGroup);
+
+  // ── Biplane Airfoil Wings (Upper & Lower) ──
+  const upperWing = new THREE.Mesh(createAirfoilGeometry(11.4, 1.85, 0.24), matWing);
+  upperWing.position.set(0, 1.62, -0.82);
+  upperWing.castShadow = true;
+  upperWing.receiveShadow = true;
+  root.add(upperWing);
+
+  const lowerWing = new THREE.Mesh(createAirfoilGeometry(9.8, 1.62, 0.22), matWing);
+  lowerWing.position.set(0, -0.45, -0.48);
+  lowerWing.castShadow = true;
+  lowerWing.receiveShadow = true;
+  root.add(lowerWing);
+
+  // Animated ailerons on upper wing trailing edge
+  const aileronGeom = new THREE.BoxGeometry(1.9, 0.08, 0.36);
+  const leftAileron = new THREE.Mesh(aileronGeom, matVermilion);
+  leftAileron.position.set(-4.15, 1.62, 0.24);
+  root.add(leftAileron);
+  const rightAileron = new THREE.Mesh(aileronGeom, matVermilion);
+  rightAileron.position.set(4.15, 1.62, 0.24);
+  root.add(rightAileron);
+
+  // Wingtip Navigation Lights (Red Port / Green Starboard)
+  const portLight = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#ff3b30' })
+  );
+  portLight.position.set(-5.76, 1.68, -0.82);
+  root.add(portLight);
+  const stbdLight = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#38e86d' })
+  );
+  stbdLight.position.set(5.76, 1.68, -0.82);
+  root.add(stbdLight);
+
+  // Spruce interplane struts & center cabane struts
+  const strutPositions = [
+    [-3.6, -1.15], [-3.6, -0.15],
+    [3.6, -1.15], [3.6, -0.15],
+    [-1.7, -1.0], [1.7, -1.0],
+  ];
+  for (const [sx, sz] of strutPositions) {
+    const h = Math.abs(sx) > 2 ? 2.15 : 2.15;
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, h, 8), matWood);
+    strut.position.set(sx, 0.58, sz);
+    strut.rotation.x = -0.14;
+    strut.castShadow = true;
+    root.add(strut);
+  }
+  // Center fuselage-to-upper-wing cabane struts
+  for (const sx of [-0.66, 0.66]) {
+    for (const sz of [-1.25, -0.45]) {
+      const cStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.15, 6), matSteel);
+      cStrut.position.set(sx, 1.12, sz);
+      cStrut.rotation.z = sx * 0.25;
+      root.add(cStrut);
+    }
+  }
+  // Diagonal flying wires
+  const wireMat = new THREE.MeshBasicMaterial({ color: '#2b2a29' });
+  for (const side of [-1, 1]) {
+    for (const zOff of [-0.7]) {
+      const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 3.0, 4), wireMat);
+      wire.position.set(side * 2.55, 0.58, zOff);
+      wire.rotation.z = side * 0.78;
+      root.add(wire);
+    }
+  }
+
+  // ── Tailplane, Stabilizer, Elevator & Rudder ──
+  const hStab = new THREE.Mesh(createAirfoilGeometry(3.8, 1.15, 0.12), matWing);
+  hStab.position.set(0, 0.18, 3.55);
+  hStab.castShadow = true;
+  root.add(hStab);
+
+  const elevator = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.08, 0.48), matVermilion);
+  elevator.position.set(0, 0.18, 4.18);
+  root.add(elevator);
+
+  const finShape = new THREE.Shape();
+  finShape.moveTo(0, 0);
+  finShape.lineTo(1.5, 0);
+  finShape.quadraticCurveTo(1.4, 1.35, 0.45, 1.52);
+  finShape.quadraticCurveTo(0.1, 1.0, 0, 0);
+  const finGeom = new THREE.ExtrudeGeometry(finShape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.02, bevelSegments: 1 });
+  finGeom.translate(-0.75, 0, -0.05);
+  finGeom.rotateY(-Math.PI * 0.5);
+  const vFin = new THREE.Mesh(finGeom, matVermilion);
+  vFin.position.set(0, 0.18, 3.45);
+  vFin.castShadow = true;
+  root.add(vFin);
+
+  const rudder = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.32, 0.52), matCream);
+  rudder.position.set(0, 0.84, 4.25);
+  root.add(rudder);
+
+  const tailStrobe = new THREE.Mesh(
+    new THREE.SphereGeometry(0.08, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#fff2cf' })
+  );
+  tailStrobe.position.set(0, 1.65, 3.92);
+  root.add(tailStrobe);
+
+  // ── Twin Curved Pontoon Floats & Struts ──
+  const floatPts = [
+    new THREE.Vector2(0.04, -2.55), // prow tip
+    new THREE.Vector2(0.28, -2.05),
+    new THREE.Vector2(0.38, -0.8),
+    new THREE.Vector2(0.38, 0.65),
+    new THREE.Vector2(0.30, 1.8),
+    new THREE.Vector2(0.08, 2.45),
+  ];
+  const floatGeom = new THREE.LatheGeometry(floatPts, 14);
+  floatGeom.rotateX(Math.PI * 0.5);
+  floatGeom.scale(0.95, 0.72, 1.0);
+
+  for (const side of [-1, 1]) {
+    const fGroup = new THREE.Group();
+    fGroup.position.set(side * 1.62, -1.78, -0.55);
+
+    const floatHull = new THREE.Mesh(floatGeom, matCream);
+    floatHull.castShadow = true;
+    floatHull.receiveShadow = true;
+    fGroup.add(floatHull);
+
+    // Vermilion painted waterline band on each float
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 3.7), matVermilion);
+    stripe.position.set(0, -0.04, -0.15);
+    fGroup.add(stripe);
+
+    // Water rudder at float stern
+    const wRudder = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.34), matSteel);
+    wRudder.position.set(0, -0.18, 2.42);
+    fGroup.add(wRudder);
+
+    root.add(fGroup);
+
+    // Diagonal struts connecting floats to fuselage
+    for (const sz of [-1.45, 0.25]) {
+      const fStrut = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.9, 6), matSteel);
+      fStrut.position.set(side * 1.12, -1.05, sz);
+      fStrut.rotation.z = -side * 0.45;
+      fStrut.castShadow = true;
+      root.add(fStrut);
+    }
+  }
+  // Spreader crossbars between pontoons
+  for (const sz of [-1.45, 0.25]) {
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 3.25, 6), matSteel);
+    bar.rotation.z = Math.PI * 0.5;
+    bar.position.set(0, -1.52, sz);
+    root.add(bar);
+  }
+
+  // ── Open Cockpit Coaming, Windscreen & Pilot Figure ──
+  const coaming = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.09, 8, 20), matLeather);
+  coaming.rotation.x = Math.PI * 0.5;
+  coaming.position.set(0, 0.80, 0.35);
+  root.add(coaming);
+
+  const windscreen = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.52, 0.58, 0.46, 16, 1, true, Math.PI * 0.68, Math.PI * 0.64),
+    matGlass
+  );
+  windscreen.position.set(0, 1.00, 0.16);
+  windscreen.rotation.x = -0.22;
+  root.add(windscreen);
+
+  // Brass windscreen frame arch
+  const arch = new THREE.Mesh(
+    new THREE.TorusGeometry(0.52, 0.025, 6, 16, Math.PI * 0.68),
+    matBrass
+  );
+  arch.position.set(0, 1.22, -0.02);
+  arch.rotation.set(0.32, Math.PI, Math.PI * 0.16);
+  root.add(arch);
+
+  // Pilot figure (hidden automatically when cockpit camera is active!)
+  const pilotGroup = new THREE.Group();
+  pilotGroup.position.set(0, 0.78, 0.44);
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.55, 10), matLeather);
+  torso.position.y = 0.08;
+  pilotGroup.add(torso);
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.46, 0);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 12), matLeather);
+  headGroup.add(helmet);
+  const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.14), matBrass);
+  goggles.position.set(0, 0.04, -0.18);
+  headGroup.add(goggles);
+  pilotGroup.add(headGroup);
+
+  // Fluttering cream silk scarf tail
+  const scarfSegs = [];
+  for (let i = 0; i < 4; i++) {
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.28), matCream);
+    seg.position.set(0.12, 0.34, 0.16 + i * 0.24);
+    pilotGroup.add(seg);
+    scarfSegs.push(seg);
+  }
+  root.add(pilotGroup);
+
+  // ── Illuminated 3D Brass Cockpit Instrument Panel ──
+  const cockpitPanel = new THREE.Group();
+  cockpitPanel.position.set(0, 0.80, -0.12);
+  cockpitPanel.rotation.x = -0.18;
+
+  const dashBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(1.18, 0.44, 0.08),
+    new THREE.MeshStandardMaterial({ color: '#3b2416', roughness: 0.58, metalness: 0.15 })
+  );
+  cockpitPanel.add(dashBoard);
+
+  // Brass curved eyebrow cowl
+  const dashTrim = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.05, 0.18), matBrass);
+  dashTrim.position.set(0, 0.22, 0.05);
+  cockpitPanel.add(dashTrim);
+
+  // Create 6 backlit dial instruments
+  const dialSpecs = [
+    { key: 'asi', label: 'KT', x: -0.34, y: 0.05, r: 0.115 },
+    { key: 'att', label: 'ATT', x: -0.10, y: 0.06, r: 0.125 },
+    { key: 'alt', label: 'ALT', x: 0.15, y: 0.05, r: 0.115 },
+    { key: 'hdg', label: 'HDG', x: 0.38, y: 0.05, r: 0.105 },
+    { key: 'fuel', label: 'FUEL', x: -0.24, y: -0.13, r: 0.072 },
+    { key: 'hull', label: 'HULL', x: 0.25, y: -0.13, r: 0.072 },
+  ];
+  const dials = {};
+  for (const d of dialSpecs) {
+    const dt = createDialTexture(d.r > 0.1 ? 256 : 128);
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(d.r, 0.012, 8, 24), matBrass);
+    bezel.position.set(d.x, d.y, 0.048);
+    cockpitPanel.add(bezel);
+
+    const face = new THREE.Mesh(
+      new THREE.CircleGeometry(d.r - 0.006, 24),
+      new THREE.MeshBasicMaterial({ map: dt.tex })
+    );
+    face.position.set(d.x, d.y, 0.046);
+    cockpitPanel.add(face);
+    dials[d.key] = dt;
+  }
+
+  // Warning jewel lamps between bottom gauges
+  const lampStall = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#401410' })
+  );
+  lampStall.position.set(-0.07, -0.13, 0.052);
+  cockpitPanel.add(lampStall);
+  const lampBoost = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#382a0e' })
+  );
+  lampBoost.position.set(0.0, -0.13, 0.052);
+  cockpitPanel.add(lampBoost);
+  const lampFuel = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#14331d' })
+  );
+  lampFuel.position.set(0.07, -0.13, 0.052);
+  cockpitPanel.add(lampFuel);
+
+  // Moving wooden throttle lever & control stick
+  const throttlePivot = new THREE.Group();
+  throttlePivot.position.set(-0.49, -0.16, 0.12);
+  const thrShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 6), matSteel);
+  thrShaft.position.y = 0.12;
+  throttlePivot.add(thrShaft);
+  const thrKnob = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), matVermilion);
+  thrKnob.position.y = 0.24;
+  throttlePivot.add(thrKnob);
+  cockpitPanel.add(throttlePivot);
+
+  const stickPivot = new THREE.Group();
+  stickPivot.position.set(0, -0.25, 0.26);
+  const stickShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.34, 8), matDark);
+  stickShaft.position.y = 0.17;
+  stickPivot.add(stickShaft);
+  const stickGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.026, 0.09, 8), matLeather);
+  stickGrip.position.y = 0.34;
+  stickPivot.add(stickGrip);
+  cockpitPanel.add(stickPivot);
+
+  root.add(cockpitPanel);
+
+  // Soft warm cockpit fill light so the wooden coaming & gauges glow in Sunset Squall
+  const cockpitGlow = new THREE.PointLight('#ffbe66', 0.9, 2.2);
+  cockpitGlow.position.set(0, 0.88, 0.26);
+  root.add(cockpitGlow);
+
+  // Wingtip anchor helpers (world positions for vortex ribbons)
+  const leftTipAnchor = new THREE.Object3D();
+  leftTipAnchor.position.set(-5.7, 1.62, 0.1);
+  root.add(leftTipAnchor);
+  const rightTipAnchor = new THREE.Object3D();
+  rightTipAnchor.position.set(5.7, 1.62, 0.1);
+  root.add(rightTipAnchor);
+
+  let lastDialFrame = -1;
+
+  function updateDials(state) {
+    // ── Airspeed (knots) ──
+    {
+      const { ctx, tex, size } = dials.asi;
+      const c = size * 0.5;
+      drawDialBase(ctx, size, 'KT');
+      // Speed arc segments (green cruise / yellow caution / red overspeed)
+      const start = Math.PI * 0.75;
+      const sweep = Math.PI * 1.5;
+      const drawArc = (a0, a1, col) => {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(c, c, size * 0.37, start + sweep * a0, start + sweep * a1);
+        ctx.stroke();
+      };
+      drawArc(0.22, 0.72, '#3bd480');
+      drawArc(0.72, 0.88, '#f5c04a');
+      drawArc(0.88, 1.0, '#ff564a');
+      const knots = state.speed * 1.94384;
+      for (let i = 0; i <= 10; i++) {
+        const ang = start + (i / 10) * sweep;
+        ctx.strokeStyle = '#fff5dc';
+        ctx.lineWidth = i % 2 === 0 ? 4 : 2;
+        ctx.beginPath();
+        ctx.moveTo(c + Math.cos(ang) * size * 0.30, c + Math.sin(ang) * size * 0.30);
+        ctx.lineTo(c + Math.cos(ang) * size * 0.39, c + Math.sin(ang) * size * 0.39);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffe59c';
+      ctx.font = 'bold 28px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${Math.round(knots)}`, c, size * 0.74);
+      const frac = Math.max(0, Math.min(1, knots / 200));
+      drawNeedle(ctx, c, -Math.PI * 0.75 + frac * Math.PI * 1.5, size * 0.33);
+      tex.needsUpdate = true;
+    }
+
+    // ── Artificial Horizon (Attitude Ball) ──
+    {
+      const { ctx, tex, size } = dials.att;
+      const c = size * 0.5;
+      ctx.save();
+      ctx.clearRect(0, 0, size, size);
+      ctx.beginPath();
+      ctx.arc(c, c, c - 6, 0, Math.PI * 2);
+      ctx.clip();
+
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(state.roll);
+      const pOff = -state.pitch * size * 0.68;
+      // Sky
+      ctx.fillStyle = '#2d7dc4';
+      ctx.fillRect(-size, -size + pOff, size * 2, size);
+      // Ground
+      ctx.fillStyle = '#996434';
+      ctx.fillRect(-size, pOff, size * 2, size);
+      // Horizon line + pitch ladder
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-size, pOff);
+      ctx.lineTo(size, pOff);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      for (const deg of [-20, -10, 10, 20]) {
+        const y = pOff - (deg * Math.PI / 180) * size * 0.68;
+        ctx.beginPath();
+        ctx.moveTo(-26, y);
+        ctx.lineTo(26, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Fixed miniature wings reticle
+      ctx.strokeStyle = '#ffda66';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(c - 44, c);
+      ctx.lineTo(c - 14, c);
+      ctx.lineTo(c - 14, c + 10);
+      ctx.moveTo(c + 44, c);
+      ctx.lineTo(c + 14, c);
+      ctx.lineTo(c + 14, c + 10);
+      ctx.stroke();
+      ctx.fillStyle = '#ffda66';
+      ctx.beginPath();
+      ctx.arc(c, c, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = '#f5c36b';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(c, c, c - 7, 0, Math.PI * 2);
+      ctx.stroke();
+      tex.needsUpdate = true;
+    }
+
+    // ── Altimeter (FT) ──
+    {
+      const { ctx, tex, size } = dials.alt;
+      const c = size * 0.5;
+      drawDialBase(ctx, size, 'ALT FT');
+      const altFt = Math.max(0, state.y * 3.28084);
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI * 0.5 + (i / 10) * Math.PI * 2;
+        ctx.fillStyle = '#f6ebd2';
+        ctx.font = 'bold 20px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(i), c + Math.cos(a) * size * 0.31, c + Math.sin(a) * size * 0.31);
+      }
+      ctx.fillStyle = '#ffe59c';
+      ctx.font = 'bold 24px ui-monospace, monospace';
+      ctx.fillText(`${Math.round(altFt)}`, c, size * 0.68);
+      drawNeedle(ctx, c, ((altFt % 1000) / 1000) * Math.PI * 2, size * 0.33, '#ffffff', 4);
+      drawNeedle(ctx, c, ((altFt / 10000) % 1) * Math.PI * 2, size * 0.22, '#ff9848', 6);
+      tex.needsUpdate = true;
+    }
+
+    // ── Heading Compass Card ──
+    {
+      const { ctx, tex, size } = dials.hdg;
+      const c = size * 0.5;
+      drawDialBase(ctx, size, '');
+      const hdgDeg = wrapDeg360((-state.yaw * 180) / Math.PI);
+      ctx.save();
+      ctx.translate(c, c);
+      ctx.rotate(-(hdgDeg * Math.PI) / 180);
+      const cardinals = [
+        [0, 'N'], [90, 'E'], [180, 'S'], [270, 'W'],
+      ];
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        ctx.strokeStyle = i % 3 === 0 ? '#ffd773' : '#dad2bf';
+        ctx.lineWidth = i % 3 === 0 ? 4 : 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.sin(a) * size * 0.36, -Math.cos(a) * size * 0.36);
+        ctx.lineTo(Math.sin(a) * size * 0.42, -Math.cos(a) * size * 0.42);
+        ctx.stroke();
+      }
+      ctx.font = 'bold 28px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const [deg, lbl] of cardinals) {
+        const a = (deg * Math.PI) / 180;
+        ctx.fillStyle = lbl === 'N' ? '#ff6958' : '#ffe59c';
+        ctx.fillText(lbl, Math.sin(a) * size * 0.27, -Math.cos(a) * size * 0.27);
+      }
+      ctx.restore();
+      ctx.fillStyle = '#fff8e2';
+      ctx.beginPath();
+      ctx.moveTo(c, 16);
+      ctx.lineTo(c - 8, 30);
+      ctx.lineTo(c + 8, 30);
+      ctx.closePath();
+      ctx.fill();
+      tex.needsUpdate = true;
+    }
+
+    // ── Fuel Gauge ──
+    {
+      const { ctx, tex, size } = dials.fuel;
+      const c = size * 0.5;
+      drawDialBase(ctx, size, 'FUEL');
+      const frac = Math.max(0, Math.min(1, state.fuel / 100));
+      drawNeedle(ctx, c, -Math.PI * 0.65 + frac * Math.PI * 1.3, size * 0.33, frac < 0.22 ? '#ff5548' : '#4be08a', 4);
+      tex.needsUpdate = true;
+    }
+
+    // ── Hull Gauge ──
+    {
+      const { ctx, tex, size } = dials.hull;
+      const c = size * 0.5;
+      drawDialBase(ctx, size, 'HULL');
+      const frac = Math.max(0, Math.min(1, state.hull / 100));
+      drawNeedle(ctx, c, -Math.PI * 0.65 + frac * Math.PI * 1.3, size * 0.33, frac < 0.35 ? '#ff5548' : '#58e3eb', 4);
+      tex.needsUpdate = true;
+    }
+  }
+
+  return {
+    group: root,
+    pilotGroup,
+    leftTipAnchor,
+    rightTipAnchor,
+    update(state, timeSec, cameraMode, forceDialRefresh = false) {
+      // Orientation uses YXZ order: heading yaw, pitch nose, banking roll
+      root.position.set(state.x, state.y, state.z);
+      root.rotation.set(state.pitch, state.yaw, state.roll, 'YXZ');
+
+      // Spinning propeller + dynamic blur opacity
+      const rpm = 14 + state.throttle * 34 + (state.boosting ? 18 : 0);
+      propGroup.rotation.z += rpm * 0.045;
+      blurDisc.material.opacity = Math.min(0.88, 0.30 + state.throttle * 0.55);
+
+      // Control surface deflections match pilot input
+      leftAileron.rotation.x = state.rollInput * 0.42;
+      rightAileron.rotation.x = -state.rollInput * 0.42;
+      elevator.rotation.x = -state.pitchInput * 0.44;
+      rudder.rotation.y = state.yawInput * 0.42;
+
+      // Hide pilot silhouette inside cockpit camera so nothing blocks the instrument view
+      pilotGroup.visible = cameraMode !== 'cockpit';
+      if (pilotGroup.visible) {
+        headGroup.rotation.y = -state.roll * 0.35;
+        for (let i = 0; i < scarfSegs.length; i++) {
+          scarfSegs[i].position.x = 0.12 + Math.sin(timeSec * 14 + i * 1.1) * (0.04 + i * 0.03);
+          scarfSegs[i].position.y = 0.34 + Math.cos(timeSec * 11 + i * 0.9) * 0.03;
+        }
+      }
+
+      // Physical cockpit throttle & control stick movement
+      throttlePivot.rotation.x = 0.35 - state.throttle * 0.95;
+      stickPivot.rotation.x = state.pitchInput * 0.32;
+      stickPivot.rotation.z = -state.rollInput * 0.36;
+
+      // Indicator jewel lamps
+      lampStall.material.color.set(state.stallWarning || state.lowAltWarning ? '#ff4638' : '#3a1410');
+      lampBoost.material.color.set(state.boosting || state.boostTimer > 0 ? '#ffd857' : '#382a0e');
+      lampFuel.material.color.set(state.fuel < 25 ? '#ffaa38' : '#34e07c');
+
+      // Throttle canvas dial redraws smoothly for SwiftShader performance (always refresh on forced shots)
+      const frameSlot = Math.floor(timeSec * 15);
+      if (forceDialRefresh || frameSlot !== lastDialFrame) {
+        lastDialFrame = frameSlot;
+        updateDials(state);
+      }
+    },
+  };
+}

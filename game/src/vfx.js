@@ -1,0 +1,256 @@
+/**
+ * Lightweight WebGL2 VFX pool: wingtip vortex vapor ribbons, exhaust/damage smoke,
+ * golden ring-pass bursts, low-altitude sea spray, rain streaks, and parachute mail sacks.
+ */
+import * as THREE from '../vendor/three.module.min.js';
+import { createSoftParticleTexture } from './textures.js';
+import { WATER_LEVEL } from './config.js';
+
+function createRibbon(maxPts, colorHex) {
+  const positions = new Float32Array(maxPts * 2 * 3);
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const indices = [];
+  for (let i = 0; i < maxPts - 1; i++) {
+    const a = i * 2;
+    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  geom.setIndex(indices);
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.frustumCulled = false;
+  return { mesh, positions, history: [], maxPts };
+}
+
+function pushRibbon(ribbon, worldPt, halfWidth) {
+  ribbon.history.unshift({ x: worldPt.x, y: worldPt.y, z: worldPt.z, w: halfWidth });
+  if (ribbon.history.length > ribbon.maxPts) ribbon.history.pop();
+  const arr = ribbon.positions;
+  for (let i = 0; i < ribbon.maxPts; i++) {
+    const p = ribbon.history[Math.min(i, ribbon.history.length - 1)];
+    const taper = 1 - i / ribbon.maxPts;
+    const hw = p.w * taper;
+    const base = i * 6;
+    arr[base] = p.x - hw;
+    arr[base + 1] = p.y;
+    arr[base + 2] = p.z;
+    arr[base + 3] = p.x + hw;
+    arr[base + 4] = p.y;
+    arr[base + 5] = p.z;
+  }
+  ribbon.mesh.geometry.attributes.position.needsUpdate = true;
+}
+
+export class FlightVFX {
+  constructor(scene) {
+    this.scene = scene;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+
+    this.leftRibbon = createRibbon(28, '#fffdf7');
+    this.rightRibbon = createRibbon(28, '#fffdf7');
+    this.group.add(this.leftRibbon.mesh, this.rightRibbon.mesh);
+
+    this.puffTex = createSoftParticleTexture();
+    this.particles = [];
+    this.pool = [];
+    const puffGeom = new THREE.PlaneGeometry(1, 1);
+
+    // Pre-allocate modest sprite pool for smooth SwiftShader frame rate
+    for (let i = 0; i < 85; i++) {
+      const m = new THREE.Mesh(
+        puffGeom,
+        new THREE.MeshBasicMaterial({
+          map: this.puffTex,
+          color: '#ffffff',
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        })
+      );
+      m.visible = false;
+      this.group.add(m);
+      this.pool.push({ mesh: m, active: false, life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, size: 1, grow: 1 });
+    }
+
+    // Rain streak lines for Golden Squall sortie
+    const rainCount = 260;
+    const rPos = new Float32Array(rainCount * 6);
+    for (let i = 0; i < rainCount; i++) {
+      const x = (Math.random() - 0.5) * 140;
+      const y = (Math.random() - 0.5) * 90;
+      const z = (Math.random() - 0.5) * 140;
+      rPos[i * 6] = x;
+      rPos[i * 6 + 1] = y;
+      rPos[i * 6 + 2] = z;
+      rPos[i * 6 + 3] = x - 1.2;
+      rPos[i * 6 + 4] = y - 6.8;
+      rPos[i * 6 + 5] = z;
+    }
+    const rGeom = new THREE.BufferGeometry();
+    rGeom.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
+    this.rainLines = new THREE.LineSegments(
+      rGeom,
+      new THREE.LineBasicMaterial({ color: '#e8eef8', transparent: true, opacity: 0.34 })
+    );
+    this.rainLines.visible = false;
+    this.group.add(this.rainLines);
+
+    // Parcel mesh template group pool for Sortie 2 mail drops
+    this.parcelMeshes = new Map();
+    this.tmpL = new THREE.Vector3();
+    this.tmpR = new THREE.Vector3();
+  }
+
+  seedTrails(aircraft) {
+    aircraft.group.updateMatrixWorld(true);
+    aircraft.leftTipAnchor.getWorldPosition(this.tmpL);
+    aircraft.rightTipAnchor.getWorldPosition(this.tmpR);
+    this.leftRibbon.history = [];
+    this.rightRibbon.history = [];
+    for (let i = 0; i < 20; i++) {
+      const backZ = i * 1.45;
+      pushRibbon(this.leftRibbon, { x: this.tmpL.x - backZ * 0.23, y: this.tmpL.y + i * 0.04, z: this.tmpL.z + backZ }, 0.34);
+      pushRibbon(this.rightRibbon, { x: this.tmpR.x - backZ * 0.23, y: this.tmpR.y + i * 0.04, z: this.tmpR.z + backZ }, 0.34);
+    }
+  }
+
+  spawnPuff(x, y, z, vx, vy, vz, size, grow, maxLife, colorHex) {
+    const p = this.pool.find((item) => !item.active);
+    if (!p) return;
+    p.active = true;
+    p.life = 0;
+    p.maxLife = maxLife;
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.size = size;
+    p.grow = grow;
+    p.mesh.visible = true;
+    p.mesh.position.set(x, y, z);
+    p.mesh.scale.setScalar(size);
+    p.mesh.material.color.set(colorHex);
+    p.mesh.material.opacity = 0.82;
+  }
+
+  burstRing(x, y, z) {
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      this.spawnPuff(
+        x + Math.cos(a) * 14,
+        y + Math.sin(a) * 14,
+        z,
+        Math.cos(a) * 14,
+        Math.sin(a) * 14,
+        (Math.random() - 0.5) * 6,
+        3.6,
+        4.2,
+        0.78,
+        i % 2 === 0 ? '#ffe078' : '#fff7dc'
+      );
+    }
+  }
+
+  burstCrash(x, y, z, water = false) {
+    for (let i = 0; i < 20; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 6 + Math.random() * 18;
+      this.spawnPuff(
+        x, y, z,
+        Math.cos(a) * spd,
+        8 + Math.random() * 14,
+        Math.sin(a) * spd,
+        water ? 4.8 : 4.2,
+        9.0,
+        1.1,
+        water ? '#eef9ff' : i % 3 === 0 ? '#ff9848' : '#4a4a4e'
+      );
+    }
+  }
+
+  update(aircraft, state, sortie, camera, dt, timeSec, showRain) {
+    // Wingtip vortex ribbons intensify during turns & ring boost
+    aircraft.group.updateMatrixWorld(true);
+    aircraft.leftTipAnchor.getWorldPosition(this.tmpL);
+    aircraft.rightTipAnchor.getWorldPosition(this.tmpR);
+    const trailW = state.boostTimer > 0 || state.boosting ? 0.52 : Math.abs(state.roll) > 0.35 ? 0.36 : 0.24;
+    if (!state.onRunway && !state.ended) {
+      pushRibbon(this.leftRibbon, this.tmpL, trailW);
+      pushRibbon(this.rightRibbon, this.tmpR, trailW);
+    }
+    this.leftRibbon.mesh.material.opacity = state.boostTimer > 0 ? 0.62 : 0.36;
+    this.rightRibbon.mesh.material.opacity = this.leftRibbon.mesh.material.opacity;
+
+    // Damage smoke or low-altitude sea wake spray
+    if (state.hull < 55 && !state.ended && Math.random() < dt * 14) {
+      this.spawnPuff(state.x, state.y, state.z, (Math.random() - 0.5) * 2, 2.2, (Math.random() - 0.5) * 2, 1.8, 5.2, 0.9, state.hull < 30 ? '#3a3a40' : '#b8b8be');
+    }
+    if (state.y < WATER_LEVEL + 9 && !state.onRunway && !state.ended && Math.random() < dt * 24) {
+      this.spawnPuff(state.x + (Math.random() - 0.5) * 4, WATER_LEVEL + 0.6, state.z, (Math.random() - 0.5) * 5, 3.2, (Math.random() - 0.5) * 5, 2.6, 5.5, 0.65, '#f2fbff');
+    }
+
+    // Update active puff particles & billboard toward camera
+    for (const p of this.pool) {
+      if (!p.active) continue;
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        p.active = false;
+        p.mesh.visible = false;
+        continue;
+      }
+      const t = p.life / p.maxLife;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.scale.setScalar(p.size + p.grow * t);
+      p.mesh.material.opacity = (1 - t) * 0.78;
+      p.mesh.quaternion.copy(camera.quaternion);
+    }
+
+    // Rain overlay centered around aircraft for Sortie 3 Golden Squall
+    this.rainLines.visible = Boolean(showRain);
+    if (this.rainLines.visible) {
+      this.rainLines.position.set(state.x, state.y - ((timeSec * 85) % 45), state.z);
+    }
+
+    // Sync dropped mail sacks + cream parachutes
+    const aliveIds = new Set();
+    for (const p of state.activeParcels) {
+      aliveIds.add(p);
+      let m = this.parcelMeshes.get(p);
+      if (!m) {
+        m = new THREE.Group();
+        const sack = new THREE.Mesh(
+          new THREE.BoxGeometry(1.4, 1.0, 1.8),
+          new THREE.MeshStandardMaterial({ color: '#c48f4d', roughness: 0.85 })
+        );
+        const chute = new THREE.Mesh(
+          new THREE.SphereGeometry(2.6, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+          new THREE.MeshStandardMaterial({ color: '#fff8ea', side: THREE.DoubleSide, roughness: 0.75 })
+        );
+        chute.position.y = 3.6;
+        m.add(sack, chute);
+        this.group.add(m);
+        this.parcelMeshes.set(p, m);
+      }
+      m.position.set(p.x, p.y, p.z);
+      m.rotation.z = Math.sin(timeSec * 4.5 + p.age * 2) * 0.16;
+    }
+    for (const [k, m] of this.parcelMeshes.entries()) {
+      if (!aliveIds.has(k)) {
+        this.group.remove(m);
+        this.parcelMeshes.delete(k);
+      }
+    }
+  }
+
+  dispose() {
+    this.scene.remove(this.group);
+  }
+}
