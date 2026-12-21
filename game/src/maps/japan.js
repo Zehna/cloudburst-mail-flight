@@ -64,6 +64,8 @@ export function buildJapanBayWorld(mats, preset, rng, helpers) {
   const matSakuraA = new THREE.MeshStandardMaterial({ color: '#f6aec2', roughness: 0.95, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 });
   const matSakuraB = new THREE.MeshStandardMaterial({ color: '#fbd0dc', roughness: 0.95, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 });
   const matSugi = new THREE.MeshStandardMaterial({ color: '#29563b', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.20 });
+  const matBamboo = new THREE.MeshStandardMaterial({ color: '#4d8e46', roughness: 0.72, metalness: 0.04, envMapIntensity: 0.28 });
+  const matChochinRed = new THREE.MeshBasicMaterial({ color: '#ff5238' });
   const matNorenIndigo = new THREE.MeshStandardMaterial({ color: '#1f3e6e', roughness: 0.88, side: THREE.DoubleSide });
 
   function registerFootprint(label, u, v, hw, hd) {
@@ -320,6 +322,188 @@ export function buildJapanBayWorld(mats, preset, rng, helpers) {
     group.add(m);
   }
 
+  // ── 5b. Feudal Japanese Castle Keep (Tenshukaku) on NW Kyoto Headland Crest (Board 2 Row 3 Col 2!) ──
+  const castleU = -86;
+  const castleV = -96;
+  const castlePos = runwayLocalToWorld(castleU, castleV);
+  const castleGroundY = Math.max(TERRA_Y, getTerrainHeight(castlePos.x, castlePos.z, 'japan') - 1.5);
+  registerFootprint('Kyoto Tenshukaku Castle', castleU, castleV, 18, 18);
+  const castle = new THREE.Group();
+  castle.position.set(castlePos.x, castleGroundY, castlePos.z);
+  castle.rotation.y = RUNWAY.headingRad + 0.14;
+  // Massive battered Edo ishigaki stone fortress base
+  const ishigakiBase = new THREE.Mesh(new THREE.CylinderGeometry(14.5, 19.5, 11.5, 4), matIshigaki);
+  ishigakiBase.rotation.y = Math.PI * 0.25;
+  ishigakiBase.position.y = 5.4;
+  ishigakiBase.castShadow = true;
+  ishigakiBase.receiveShadow = true;
+  castle.add(ishigakiBase);
+  let cy = 11.0;
+  for (let tier = 0; tier < 3; tier++) {
+    const cw = 15.8 - tier * 3.2;
+    const ch = 6.2 - tier * 0.6;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, cw), matShikkui);
+    wall.position.y = cy + ch * 0.5;
+    wall.castShadow = true;
+    const trimBand = new THREE.Mesh(new THREE.BoxGeometry(cw + 0.35, 1.0, cw + 0.35), matTimberDark);
+    trimBand.position.y = cy + 0.7;
+    const winStrip = new THREE.Mesh(new THREE.BoxGeometry(cw + 0.22, 1.35, cw * 0.58), matTimberDark);
+    winStrip.position.y = cy + ch * 0.6;
+    const eave = new THREE.Mesh(createCurvedPagodaRoofGeometry(cw + 6.4, cw * 0.62, 3.2), matKawara);
+    eave.position.y = cy + ch + 1.1;
+    eave.castShadow = true;
+    castle.add(wall, trimBand, winStrip, eave);
+    cy += ch + 1.6;
+  }
+  // Top chidori-hafu gable ridge + twin gleaming golden Shachihoko fish finials!
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.2, 1.3), matKawara);
+  ridge.position.y = cy + 1.8;
+  castle.add(ridge);
+  for (const sx of [-3.4, 3.4]) {
+    const shachi = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.5, 6), matGold);
+    shachi.position.set(sx, cy + 3.4, 0);
+    castle.add(shachi);
+  }
+  group.add(castle);
+  colliders.push({ label: 'Kyoto Castle Keep', type: 'cylinder', x: castlePos.x, z: castlePos.z, yMin: castleGroundY, yMax: castleGroundY + 38, radius: 15 });
+
+  // ── 5c. Ine-Style Over-Water Funaya Timber Boathouses lining East Kyoto Cove (Board 2 Row 3 Col 3!) ──
+  for (const [fu, fv] of [[72, 118], [90, 117], [108, 116]]) {
+    const fp = runwayLocalToWorld(fu, fv);
+    const funaya = new THREE.Group();
+    funaya.position.set(fp.x, WATER_LEVEL, fp.z);
+    funaya.rotation.y = RUNWAY.headingRad;
+    for (const px of [-5.2, 0, 5.2]) {
+      for (const pz of [-4.2, 4.2]) {
+        const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 6.2, 6), matTimberDark);
+        piling.position.set(px, 1.8, pz);
+        funaya.add(piling);
+      }
+    }
+    const dockDeck = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.65, 10.6), matTimberDark);
+    dockDeck.position.y = 3.2;
+    const dockHouse = new THREE.Mesh(new THREE.BoxGeometry(11.2, 5.8, 9.2), matTimberDark);
+    dockHouse.position.y = 6.2;
+    dockHouse.castShadow = true;
+    // Open lower boat-garage arch sheltering a moored wooden skiff + glowing upper shoji balcony
+    const boatBay = new THREE.Mesh(new THREE.BoxGeometry(5.2, 3.6, 9.4), new THREE.MeshStandardMaterial({ color: '#1c1816', roughness: 0.94 }));
+    boatBay.position.set(-1.6, 4.2, 0);
+    const skiff = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.85, 7.6), mats.wood);
+    skiff.position.set(-1.6, 0.55, 2.2);
+    const upperWin = new THREE.Mesh(new THREE.BoxGeometry(7.8, 1.8, 9.35), matShoji);
+    upperWin.position.set(0.4, 7.4, 0);
+    const fRoof = new THREE.Mesh(createCurvedPagodaRoofGeometry(14.8, 5.6, 3.4), matKawara);
+    fRoof.position.y = 10.5;
+    fRoof.castShadow = true;
+    funaya.add(dockDeck, dockHouse, boatBay, skiff, upperWin, fRoof);
+    group.add(funaya);
+  }
+
+  // ── 5d. Arched Vermilion Taiko-Bashi Drum Bridge, Ramen Yatai Carts, Bonsai Sea Rock & Bamboo Grove ──
+  // Taiko-Bashi Drum Bridge & Stone Tōrō Sanctuary Garden (u = +42, v = +58 — clean east terrace!)
+  const tbPos = runwayLocalToWorld(42, 58);
+  registerFootprint('Taiko-Bashi Drum Bridge', 42, 58, 11, 10);
+  const taiko = new THREE.Group();
+  taiko.position.set(tbPos.x, TERRA_Y, tbPos.z);
+  taiko.rotation.y = RUNWAY.headingRad;
+  const koiPond = new THREE.Mesh(
+    new THREE.CylinderGeometry(8.5, 8.8, 0.32, 18),
+    new THREE.MeshStandardMaterial({ color: '#2b7d88', roughness: 0.20, metalness: 0.25 })
+  );
+  koiPond.position.y = 0.16;
+  const pondRim = new THREE.Mesh(new THREE.TorusGeometry(8.6, 0.55, 6, 20), matIshigaki);
+  pondRim.rotation.x = Math.PI * 0.5;
+  pondRim.position.y = 0.38;
+  const drumArch = new THREE.Mesh(new THREE.TorusGeometry(5.6, 1.35, 8, 18, Math.PI), matVermilion);
+  drumArch.scale.set(1.25, 0.72, 1.65);
+  drumArch.position.y = 0.2;
+  for (const rz of [-1.85, 1.85]) {
+    const railArch = new THREE.Mesh(new THREE.TorusGeometry(5.8, 0.22, 6, 18, Math.PI), matVermilion);
+    railArch.scale.set(1.25, 0.76, 1.0);
+    railArch.position.set(0, 1.4, rz);
+    taiko.add(railArch);
+    for (const gx of [-6.8, 0, 6.8]) {
+      const giboshi = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 6), matGold);
+      giboshi.position.set(gx, gx === 0 ? 5.95 : 2.1, rz);
+      taiko.add(giboshi);
+    }
+  }
+  taiko.add(koiPond, pondRim, drumArch);
+  group.add(taiko);
+
+  // 2 Ramen Yatai Street Carts along Higashiyama Machiya stone promenade (Board 2 Row 3 Col 1!)
+  for (const yv of [46, 18]) {
+    const yp = runwayLocalToWorld(-41, yv);
+    const yatai = new THREE.Group();
+    yatai.position.set(yp.x, TERRA_Y, yp.z);
+    yatai.rotation.y = RUNWAY.headingRad;
+    const cart = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.0, 5.2), mats.wood);
+    cart.position.y = 1.1;
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.32, 6.0), matShikkui);
+    canopy.position.y = 4.2;
+    canopy.rotation.z = -0.14;
+    const potGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.7, 8), matShoji);
+    potGlow.position.set(0.2, 2.35, -0.8);
+    yatai.add(cart, canopy, potGlow);
+    for (const lz of [-2.4, 2.4]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 3.8, 5), matTimberDark);
+      pole.position.set(1.5, 2.2, lz);
+      const redLantern = new THREE.Mesh(new THREE.SphereGeometry(0.46, 8, 8), matChochinRed);
+      redLantern.scale.set(0.85, 1.35, 0.85);
+      redLantern.position.set(1.85, 3.4, lz);
+      yatai.add(pole, redLantern);
+    }
+    group.add(yatai);
+  }
+
+  // Coastal Kuromatsu Bonsai Pine perched on Granite Sea Rock left of Floating O-Torii (Board 2 Row 2 Col 3!)
+  const bonPos = runwayLocalToWorld(-56, 168);
+  const bonsai = new THREE.Group();
+  bonsai.position.set(bonPos.x, WATER_LEVEL, bonPos.z);
+  const seaRock = new THREE.Mesh(new THREE.DodecahedronGeometry(9.5, 0), matIshigaki);
+  seaRock.scale.set(1.35, 0.72, 1.15);
+  seaRock.position.y = 2.8;
+  const rockSurf = new THREE.Mesh(new THREE.RingGeometry(10.2, 14.2, 18), surfMat);
+  rockSurf.rotation.x = -Math.PI * 0.5;
+  rockSurf.position.y = 0.30;
+  const bCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-1.2, 6.5, 0),
+    new THREE.Vector3(2.2, 11.2, 1.4),
+    new THREE.Vector3(-0.6, 15.6, -1.0),
+    new THREE.Vector3(3.2, 18.4, 0.6),
+  ]);
+  const bTrunk = new THREE.Mesh(new THREE.TubeGeometry(bCurve, 10, 0.95, 6, false), matTimberDark);
+  bonsai.add(seaRock, rockSurf, bTrunk);
+  for (const [px, py, pz, r] of [[-2.4, 14.5, 1.8, 4.2], [3.6, 18.8, 0.8, 5.2], [4.5, 13.8, -2.0, 3.8], [0.5, 16.8, -2.4, 3.6]]) {
+    const pad = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), matSugi);
+    pad.scale.set(1.35, 0.42, 1.2);
+    pad.position.set(px, py, pz);
+    bonsai.add(pad);
+  }
+  group.add(bonsai);
+
+  // Segmented Emerald Bamboo Grove & Carved Granite Water Basin behind Pagoda (Board 2 Row 3 Col 4!)
+  const bambooStalks = [];
+  const bamOrigin = runwayLocalToWorld(85, -42);
+  for (let bi = 0; bi < 32; bi++) {
+    const ba = (bi / 32) * Math.PI * 2 + (bi % 3) * 0.4;
+    const br = 3.2 + (bi % 5) * 1.9;
+    bambooStalks.push({
+      x: bamOrigin.x + Math.cos(ba) * br,
+      y: TERRA_Y + 6.8 + (bi % 4) * 1.2,
+      z: bamOrigin.z + Math.sin(ba) * br,
+      rx: (rng() - 0.5) * 0.14,
+      rz: (rng() - 0.5) * 0.14,
+      sx: 0.34,
+      sy: 14.0 + (bi % 4) * 2.4,
+      sz: 0.34,
+    });
+  }
+  group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.32, 0.42, 1, 5), matBamboo, bambooStalks));
+  const basin = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 3.2), matIshigaki);
+  basin.position.set(bamOrigin.x, TERRA_Y + 0.7, bamOrigin.z);
+  group.add(basin);
+
   // ── 6. Red Steel Bay Suspension Bridge spanning PURE OPEN SEA STRAIT (u = +130 -> +344, v = +42!) ──
   const brStart = runwayLocalToWorld(237, 42);
   const bridge = new THREE.Group();
@@ -446,21 +630,38 @@ export function buildJapanBayWorld(mats, preset, rng, helpers) {
   group.add(createInstancedPropBatch(new THREE.IcosahedronGeometry(1, 1), matSakuraB, sakuraB));
   group.add(createInstancedPropBatch(new THREE.ConeGeometry(1, 1, 6), matSugi, sugiCrowns, { castShadow: true }));
 
-  // ── 9. Lantern Fishing Trawler cruising Kyoto Bay near Sea Torii ──
+  // ── 9. Authentic Squid-Fishing Wooden Boat (`Ika-tsuri-bune`) with Glowing Lamp Festoon Line (Board 2!) ──
   const trawler = new THREE.Group();
-  const tHull = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.4, 15.5), new THREE.MeshStandardMaterial({ color: '#2b4764', roughness: 0.55 }));
+  const tHull = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.4, 17.5), new THREE.MeshStandardMaterial({ color: '#ece6d8', roughness: 0.58 }));
   tHull.position.y = 0.8;
-  const tDeck = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.8, 5.2), matShikkui);
-  tDeck.position.set(0, 3.0, 2.2);
-  const tLamp = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), matShoji);
-  tLamp.position.set(0, 5.6, -2.5);
+  const tTrim = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.65, 17.7), new THREE.MeshStandardMaterial({ color: '#274666', roughness: 0.52 }));
+  tTrim.position.y = 1.9;
+  const tDeck = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.2, 5.6), mats.wood);
+  tDeck.position.set(0, 3.4, 2.8);
+  const tCabWin = new THREE.Mesh(new THREE.BoxGeometry(4.52, 1.2, 3.4), matShoji);
+  tCabWin.position.set(0, 4.1, 2.4);
+  trawler.add(tHull, tTrim, tDeck, tCabWin);
+  // Fore & aft timber rigging masts strung with glowing parabolic squid-lure tungsten lamps!
+  for (const mz of [-6.8, 6.2]) {
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 7.6, 6), matTimberDark);
+    mast.position.set(0, 5.4, mz);
+    trawler.add(mast);
+  }
+  for (let li = 0; li < 7; li++) {
+    const t = li / 6;
+    const lz = -6.2 + t * 11.8;
+    const ly = 8.4 - Math.sin(t * Math.PI) * 1.65;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.36, 7, 7), matShoji);
+    bulb.position.set(0, ly, lz);
+    trawler.add(bulb);
+  }
   const wakeMat = createKelvinWakeMaterial();
   const wakeG = new THREE.PlaneGeometry(24, 52, 1, 1);
   wakeG.rotateX(-Math.PI * 0.5);
   wakeG.translate(0, 0, 32);
   const tWake = new THREE.Mesh(wakeG, wakeMat);
   tWake.position.y = -0.2;
-  trawler.add(tHull, tDeck, tLamp, tWake);
+  trawler.add(tWake);
   group.add(trawler);
 
   function update(simTime) {

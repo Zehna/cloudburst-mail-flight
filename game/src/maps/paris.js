@@ -72,6 +72,10 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
   const matGold = new THREE.MeshStandardMaterial({ color: '#f0c454', roughness: 0.22, metalness: 0.88, envMapIntensity: 1.0 });
   const matGravel = new THREE.MeshStandardMaterial({ color: '#ddd2bc', roughness: 0.92, metalness: 0.0, envMapIntensity: 0.22 });
   const matParterre = new THREE.MeshStandardMaterial({ color: '#567d47', roughness: 0.94, metalness: 0.0, envMapIntensity: 0.20 });
+  const matAwningRed = new THREE.MeshStandardMaterial({ color: '#c83e32', roughness: 0.78, metalness: 0.04, side: THREE.DoubleSide });
+  const matAwningCream = new THREE.MeshStandardMaterial({ color: '#f6ebd4', roughness: 0.82, metalness: 0.02, side: THREE.DoubleSide });
+  const matBouqGreen = new THREE.MeshStandardMaterial({ color: '#214d3a', roughness: 0.62, metalness: 0.28 });
+  const matBalloonBlue = new THREE.MeshStandardMaterial({ color: '#2a5687', roughness: 0.72, metalness: 0.06 });
   const matGlassVault = new THREE.MeshPhysicalMaterial({
     color: '#cde7f4',
     roughness: 0.16,
@@ -380,27 +384,147 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
   const hRoofs = [];
   const hDormers = [];
   const hChimneys = [];
+  const awningReds = [];
+  const awningCreams = [];
+  const bistroUmbrellas = [];
+  const bistroTables = [];
+  const cornerKeys = new Set(['-54,18', '-54,-12', '54,18', '54,-42']);
+
   for (const p of haussParcels) {
     const wp = runwayLocalToWorld(p.u, p.v);
     registerFootprint(`Haussmann_${p.u}_${p.v}`, p.u, p.v, 9.5, 9.5);
     hBases.push({ x: wp.x, y: CITY_Y + p.h * 0.5, z: wp.z, ry: RUNWAY.headingRad, sx: 18.0, sy: p.h, sz: 18.0 });
     hRoofs.push({ x: wp.x, y: CITY_Y + p.h + 1.85, z: wp.z, ry: RUNWAY.headingRad, sx: 25.8, sy: 3.7, sz: 25.8 });
     // Glowing projecting mansard dormer windows (lucarnes) + terracotta chimney stacks!
+    const faceSign = p.u < 0 ? 1 : -1;
     for (const dx of [-4.6, 0, 4.6]) {
-      const dp = runwayLocalToWorld(p.u + (p.u < 0 ? 8.2 : -8.2), p.v + dx);
+      const dp = runwayLocalToWorld(p.u + faceSign * 8.2, p.v + dx);
       hDormers.push({ x: dp.x, y: CITY_Y + p.h + 1.5, z: dp.z, ry: RUNWAY.headingRad, sx: 1.6, sy: 1.8, sz: 1.8 });
     }
     const cp = runwayLocalToWorld(p.u + 3.8, p.v - 3.6);
     hChimneys.push({ x: cp.x, y: CITY_Y + p.h + 4.3, z: cp.z, ry: RUNWAY.headingRad, sx: 1.6, sy: 2.6, sz: 1.6 });
+
+    // Corner Café Haussmann Rotunda Cupola Dome + Striped Red/Cream Bistro Awnings + Sidewalk Terrace (Board 3!)
+    if (cornerKeys.has(`${p.u},${p.v}`)) {
+      const cupPos = runwayLocalToWorld(p.u + faceSign * 6.4, p.v - 6.4);
+      const cupola = new THREE.Group();
+      cupola.position.set(cupPos.x, CITY_Y + p.h + 2.6, cupPos.z);
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 2.2, 10), matLimestoneTrim);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(3.35, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), matMansard);
+      dome.scale.set(1, 1.32, 1);
+      dome.position.y = 1.1;
+      const gRim = new THREE.Mesh(new THREE.TorusGeometry(3.35, 0.22, 6, 16), matGold);
+      gRim.rotation.x = Math.PI * 0.5;
+      gRim.position.y = 1.2;
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.24, 3.4, 6), matGold);
+      spire.position.y = 5.6;
+      cupola.add(drum, dome, gRim, spire);
+      group.add(cupola);
+
+      // Ground-floor alternating red & cream striped cafe awnings + sidewalk bistro patio umbrellas!
+      for (let ai = -2; ai <= 2; ai++) {
+        const awPos = runwayLocalToWorld(p.u + faceSign * 10.1, p.v + ai * 3.1);
+        const targetArr = Math.abs(ai) % 2 === 0 ? awningReds : awningCreams;
+        targetArr.push({ x: awPos.x, y: CITY_Y + 3.85, z: awPos.z, ry: RUNWAY.headingRad, rz: faceSign * -0.32, sx: 2.6, sy: 0.22, sz: 2.95 });
+      }
+      for (const bv of [-4.8, 0.4, 5.2]) {
+        const bp = runwayLocalToWorld(p.u + faceSign * 13.0, p.v + bv);
+        bistroTables.push({ x: bp.x, y: CITY_Y + 1.05, z: bp.z, sx: 1.5, sy: 0.22, sz: 1.5 });
+        bistroUmbrellas.push({ x: bp.x, y: CITY_Y + 2.85, z: bp.z, ry: RUNWAY.headingRad, sx: 2.1, sy: 1.15, sz: 2.1 });
+      }
+    }
   }
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matHaussmann, hBases, { castShadow: true }));
   group.add(createInstancedPropBatch(createMansardGeometry(), matMansard, hRoofs));
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matWarmWin, hDormers));
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), mats.roofTerra, hChimneys));
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matAwningRed, awningReds));
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matAwningCream, awningCreams));
+  group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.75, 0.75, 1, 10), matAwningCream, bistroTables));
+  group.add(createInstancedPropBatch(new THREE.ConeGeometry(1.0, 1.0, 8), matAwningRed, bistroUmbrellas));
 
-  // ── 5. Symmetrical Clipped Parisian Chestnut Trees & Cast-Iron Boulevard Streetlamps ──
+  // ── 4b. Hôtel des Invalides Gold-Domed Rotunda (East of Boulevard Grid — u = +136, v = -58!) ──
+  const invU = 136;
+  const invV = -58;
+  const invPos = runwayLocalToWorld(invU, invV);
+  registerFootprint('Les Invalides Gold Rotunda', invU, invV, 21, 21);
+  const invalides = new THREE.Group();
+  invalides.position.set(invPos.x, CITY_Y, invPos.z);
+  invalides.rotation.y = RUNWAY.headingRad;
+  const invBase = new THREE.Mesh(new THREE.CylinderGeometry(18.5, 19.8, 3.2, 24), matLimestoneTrim);
+  invBase.position.y = 1.6;
+  const invDrum = new THREE.Mesh(new THREE.CylinderGeometry(14.8, 15.2, 16.5, 20), matLimestone);
+  invDrum.position.y = 11.4;
+  invDrum.castShadow = true;
+  const invCornice = new THREE.Mesh(new THREE.CylinderGeometry(16.6, 15.8, 2.2, 24), matLimestoneTrim);
+  invCornice.position.y = 20.6;
+  const invUpperDrum = new THREE.Mesh(new THREE.CylinderGeometry(11.6, 12.0, 8.2, 20), matLimestone);
+  invUpperDrum.position.y = 25.4;
+  const invGoldDome = new THREE.Mesh(new THREE.SphereGeometry(11.8, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), matGold);
+  invGoldDome.scale.set(1, 1.24, 1);
+  invGoldDome.position.y = 29.2;
+  invGoldDome.castShadow = true;
+  const invLantern = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 7.2, 10), matGold);
+  invLantern.position.y = 46.2;
+  const invSpire = new THREE.Mesh(new THREE.ConeGeometry(1.1, 10.5, 8), matGold);
+  invSpire.position.y = 54.6;
+  invalides.add(invBase, invDrum, invCornice, invUpperDrum, invGoldDome, invLantern, invSpire);
+  // 16 classical exterior colonnade pillars around the limestone drum
+  for (let ci = 0; ci < 16; ci++) {
+    const a = (ci / 16) * Math.PI * 2;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 15.5, 8), matLimestoneTrim);
+    col.position.set(Math.cos(a) * 16.2, 11.2, Math.sin(a) * 16.2);
+    invalides.add(col);
+  }
+  group.add(invalides);
+  colliders.push({ label: 'Les Invalides Dome', type: 'cylinder', x: invPos.x, z: invPos.z, yMin: CITY_Y, yMax: CITY_Y + 60, radius: 17 });
+
+  // ── 4c. Art Nouveau Guimard Métro Entrances at Open Boulevard Cross-Streets (Board 3 Row 2 Col 2!) ──
+  for (const [mu, mv, mRot] of [[-42, 2, Math.PI * 0.5], [42, -27, -Math.PI * 0.5]]) {
+    const mp = runwayLocalToWorld(mu, mv);
+    const metro = new THREE.Group();
+    metro.position.set(mp.x, CITY_Y, mp.z);
+    metro.rotation.y = RUNWAY.headingRad + mRot;
+    const pit = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.35, 7.2), matLimestoneTrim);
+    pit.position.y = 0.18;
+    const stairVoid = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.42, 6.0), new THREE.MeshStandardMaterial({ color: '#1b242c', roughness: 0.92 }));
+    stairVoid.position.y = 0.22;
+    metro.add(pit, stairVoid);
+    for (const sx of [-2.65, 2.65]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.5, 6.8), matBouqGreen);
+      rail.position.set(sx, 1.0, 0);
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 4.6, 6), matBouqGreen);
+      stalk.position.set(sx, 2.4, 3.2);
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.52, 8, 8), new THREE.MeshBasicMaterial({ color: '#ffae42' }));
+      globe.position.set(sx, 4.85, 3.2);
+      metro.add(rail, stalk, globe);
+    }
+    const archSign = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.95, 0.28), matAwningCream);
+    archSign.position.set(0, 3.85, 3.2);
+    const archRim = new THREE.Mesh(new THREE.BoxGeometry(5.9, 1.2, 0.20), matBouqGreen);
+    archRim.position.set(0, 3.85, 3.16);
+    metro.add(archRim, archSign);
+    group.add(metro);
+  }
+
+  // ── 4d. Seine Bouquinistes Hinged Green Bookstalls lining East Limestone Quay Wall (Board 3 Row 2 Col 3!) ──
+  const bouqBoxes = [];
+  const bouqLids = [];
+  const bouqBooks = [];
+  for (let bv = -46; bv <= 58; bv += 13) {
+    const qp = runwayLocalToWorld(-111, bv);
+    bouqBoxes.push({ x: qp.x, y: CITY_Y + 0.95, z: qp.z, ry: RUNWAY.headingRad, sx: 1.7, sy: 1.5, sz: 4.8 });
+    bouqLids.push({ x: qp.x, y: CITY_Y + 2.15, z: qp.z, ry: RUNWAY.headingRad, rz: -0.52, sx: 1.65, sy: 0.18, sz: 4.8 });
+    bouqBooks.push({ x: qp.x + 0.25, y: CITY_Y + 1.55, z: qp.z, ry: RUNWAY.headingRad, sx: 1.2, sy: 0.65, sz: 4.2 });
+  }
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matBouqGreen, bouqBoxes));
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matBouqGreen, bouqLids));
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matAwningCream, bouqBooks));
+
+  // ── 5. Symmetrical Clipped Parisian Chestnut Trees, Park Benches & Twin-Globe Streetlamps ──
   const treeTrunks = [];
   const treeCrowns = [];
+  const parkBenches = [];
   const lampPosts = [];
   const lampGlobes = [];
   for (let v = -96; v <= 72; v += 14) {
@@ -411,19 +535,28 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
       treeTrunks.push({ x: tp.x, y: CITY_Y + 2.1, z: tp.z, sx: 0.44, sy: 4.2, sz: 0.44 });
       treeCrowns.push({ x: tp.x, y: CITY_Y + 5.4, z: tp.z, ry: rng() * 6.28, sx: 3.1, sy: 2.5, sz: 3.1 });
 
+      // Classic dark-green wooden Parisian park bench paired beside every other tree
       if (Math.abs(v) % 28 === 12) {
+        const bp = runwayLocalToWorld(side * 31.8, v + 4.2);
+        parkBenches.push({ x: bp.x, y: CITY_Y + 0.65, z: bp.z, ry: RUNWAY.headingRad, sx: 1.1, sy: 0.9, sz: 3.2 });
+
         const lp = runwayLocalToWorld(side * 21.5, v);
         lampPosts.push({ x: lp.x, y: CITY_Y + 3.2, z: lp.z, sx: 0.24, sy: 6.4, sz: 0.24 });
-        lampGlobes.push({ x: lp.x, y: CITY_Y + 6.7, z: lp.z, sx: 0.62, sy: 0.72, sz: 0.62 });
+        // Twin ornate Art Nouveau glowing amber lamp globes per post!
+        const g1 = runwayLocalToWorld(side * 21.5, v - 0.85);
+        const g2 = runwayLocalToWorld(side * 21.5, v + 0.85);
+        lampGlobes.push({ x: g1.x, y: CITY_Y + 6.75, z: g1.z, sx: 0.56, sy: 0.68, sz: 0.56 });
+        lampGlobes.push({ x: g2.x, y: CITY_Y + 6.75, z: g2.z, sx: 0.56, sy: 0.68, sz: 0.56 });
       }
     }
   }
   group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.35, 0.52, 1.0, 6), mats.wood, treeTrunks));
   group.add(createInstancedPropBatch(new THREE.IcosahedronGeometry(1, 1), mats.foliage[0], treeCrowns, { castShadow: true }));
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matBouqGreen, parkBenches));
   group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.6, 1.0, 1.0, 6), matCastIron, lampPosts));
   group.add(createInstancedPropBatch(new THREE.SphereGeometry(1, 8, 8), matWarmWin, lampGlobes));
 
-  // ── 6. Pont Alexandre III Stone Bridge spanning River Seine + Gilded Pegasus Pylons ──
+  // ── 6. Pont Alexandre III Ornate Single-Span Arch Bridge + Winged Gilded Pegasus Pylons ──
   const brCenter = runwayLocalToWorld(-148, -88);
   const br = new THREE.Group();
   br.position.set(brCenter.x, WATER_LEVEL, brCenter.z);
@@ -431,39 +564,128 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
   const brDeck = new THREE.Mesh(new THREE.BoxGeometry(114, 3.6, 18), matLimestone);
   brDeck.position.y = CITY_Y - 1.8;
   br.add(brDeck);
-  for (const px of [-48, 0, 48]) {
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(7.2, CITY_Y, 20), matLimestone);
+  // Sculpted Beaux-Arts bridge balustrades + curved arch rib beneath main river span
+  for (const pz of [-8.8, 8.8]) {
+    const bal = new THREE.Mesh(new THREE.BoxGeometry(110, 1.4, 0.9), matLimestoneTrim);
+    bal.position.set(0, CITY_Y + 0.7, pz);
+    const archRib = new THREE.Mesh(new THREE.TorusGeometry(24, 1.2, 8, 22, Math.PI), matLimestoneTrim);
+    archRib.scale.set(1.9, 0.58, 1.0);
+    archRib.position.set(0, CITY_Y - 14.5, pz * 0.92);
+    br.add(bal, archRib);
+    for (const cx of [-26, 0, 26]) {
+      const candPost = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 4.4, 6), matCastIron);
+      candPost.position.set(cx, CITY_Y + 3.2, pz);
+      const candLamp = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), matWarmWin);
+      candLamp.position.set(cx, CITY_Y + 5.7, pz);
+      br.add(candPost, candLamp);
+    }
+  }
+  for (const px of [-48, 48]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(7.8, CITY_Y, 20.5), matLimestone);
     pier.position.set(px, CITY_Y * 0.5, 0);
     br.add(pier);
   }
-  // 4 monumental Beaux-Arts pylons crowned with gilded bronze Pegasus statues at bridge abutments
+  // 4 monumental Beaux-Arts pylons crowned with gilded bronze winged Pegasus statues at bridge abutments
   for (const px of [-52, 52]) {
     for (const pz of [-8.2, 8.2]) {
-      const pylon = new THREE.Mesh(new THREE.BoxGeometry(4.2, 13.5, 4.2), matLimestoneTrim);
-      pylon.position.set(px, CITY_Y + 6.8, pz);
-      const pegasus = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), matGold);
-      pegasus.position.set(px, CITY_Y + 15.2, pz);
-      br.add(pylon, pegasus);
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(4.4, 14.2, 4.4), matLimestoneTrim);
+      pylon.position.set(px, CITY_Y + 7.1, pz);
+      const pegBody = new THREE.Mesh(new THREE.OctahedronGeometry(2.0, 0), matGold);
+      pegBody.position.set(px, CITY_Y + 15.6, pz);
+      const pegWings = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.8, 0.55), matGold);
+      pegWings.position.set(px, CITY_Y + 16.6, pz);
+      pegWings.rotation.z = 0.25;
+      br.add(pylon, pegBody, pegWings);
     }
   }
   group.add(br);
 
-  // ── 7. Animated Glass-Roofed Bateau-Mouche gliding down center of the Seine River ──
+  // ── 7. Animated Vaulted-Glass Bateau-Mouche Cruise Boat + French Tricolor Stern Flag ──
   const bateau = new THREE.Group();
   const bHull = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.8, 22), new THREE.MeshStandardMaterial({ color: '#1c324a', roughness: 0.45 }));
   bHull.position.y = 0.7;
-  const bCabin = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.2, 15.5), matWarmWin);
-  bCabin.position.y = 2.4;
-  const bGlass = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.32, 16.0), matGlassVault);
-  bGlass.position.y = 3.6;
+  const bCabin = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.8, 15.2), matWarmWin);
+  bCabin.position.y = 2.1;
+  // Curved arched panoramic glass barrel canopy (Board 3 Row 2 Col 1!)
+  const bGlass = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.55, 16.0, 12, 1, false, 0, Math.PI), matGlassVault);
+  bGlass.rotation.set(Math.PI * 0.5, 0, Math.PI * 0.5);
+  bGlass.position.y = 2.2;
+  const flagMast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.6, 5), matLimestoneTrim);
+  flagMast.position.set(0, 3.2, 10.2);
+  const flagBlue = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.1, 0.7), matBalloonBlue);
+  flagBlue.position.set(0, 4.4, 10.6);
+  const flagWhite = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.1, 0.7), matAwningCream);
+  flagWhite.position.set(0, 4.4, 11.3);
+  const flagRed = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.1, 0.7), matAwningRed);
+  flagRed.position.set(0, 4.4, 12.0);
   const wakeMat = createKelvinWakeMaterial();
   const wakeG = new THREE.PlaneGeometry(20, 48, 1, 1);
   wakeG.rotateX(-Math.PI * 0.5);
   wakeG.translate(0, 0, 34);
   const bWake = new THREE.Mesh(wakeG, wakeMat);
   bWake.position.y = -0.15;
-  bateau.add(bHull, bCabin, bGlass, bWake);
+  bateau.add(bHull, bCabin, bGlass, flagMast, flagBlue, flagWhite, flagRed, bWake);
   group.add(bateau);
+
+  // ── 7b. Vintage Montgolfier Striped Hot-Air Balloons Drifting Over Paris Skyline (Board 3 Row 3 Col 4!) ──
+  const balloons = [];
+  const balloonProfile = [
+    new THREE.Vector2(1.4, -7.2),
+    new THREE.Vector2(3.6, -4.4),
+    new THREE.Vector2(6.4, -0.5),
+    new THREE.Vector2(7.6, 3.4),
+    new THREE.Vector2(6.8, 7.2),
+    new THREE.Vector2(4.0, 10.0),
+    new THREE.Vector2(0.4, 11.2),
+  ];
+  const envGeo = new THREE.LatheGeometry(balloonProfile, 16);
+  const ePos = envGeo.attributes.position;
+  const eCols = new Float32Array(ePos.count * 3);
+  const bC1 = new THREE.Color('#c83c32');
+  const bC2 = new THREE.Color('#2d598a');
+  const bC3 = new THREE.Color('#f4e8ce');
+  const bGold = new THREE.Color('#e6bc55');
+  for (let i = 0; i < ePos.count; i++) {
+    const vx = ePos.getX(i);
+    const vy = ePos.getY(i);
+    const vz = ePos.getZ(i);
+    const seg = Math.floor(((Math.atan2(vz, vx) + Math.PI) / (Math.PI * 2)) * 12) % 3;
+    const cPick = Math.abs(vy - 2.6) < 1.3 ? bGold : seg === 0 ? bC1 : seg === 1 ? bC2 : bC3;
+    eCols[i * 3] = cPick.r;
+    eCols[i * 3 + 1] = cPick.g;
+    eCols[i * 3 + 2] = cPick.b;
+  }
+  envGeo.setAttribute('color', new THREE.BufferAttribute(eCols, 3));
+  envGeo.computeVertexNormals();
+  const matEnvelope = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.06, envMapIntensity: 0.35 });
+
+  for (const bs of [
+    { u: -82, v: -168, yOff: 68, s: 1.05, phase: 0.4 },
+    { u: 96, v: -194, yOff: 78, s: 0.92, phase: 2.3 },
+  ]) {
+    const bp = runwayLocalToWorld(bs.u, bs.v);
+    const bal = new THREE.Group();
+    const env = new THREE.Mesh(envGeo, matEnvelope);
+    const eqRing = new THREE.Mesh(new THREE.TorusGeometry(7.55, 0.32, 6, 20), matGold);
+    eqRing.rotation.x = Math.PI * 0.5;
+    eqRing.position.y = 2.6;
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.4, 3.2), mats.crate);
+    basket.position.y = -11.4;
+    const burnerGlow = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 8), new THREE.MeshBasicMaterial({ color: '#ffb948' }));
+    burnerGlow.position.y = -7.6;
+    bal.add(env, eqRing, basket, burnerGlow);
+    for (const rx of [-1.2, 1.2]) {
+      for (const rz of [-1.2, 1.2]) {
+        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.8, 4), mats.wood);
+        rope.position.set(rx, -9.2, rz);
+        bal.add(rope);
+      }
+    }
+    bal.position.set(bp.x, CITY_Y + bs.yOff, bp.z);
+    bal.scale.setScalar(bs.s);
+    group.add(bal);
+    balloons.push({ group: bal, baseX: bp.x, baseY: CITY_Y + bs.yOff, baseZ: bp.z, phase: bs.phase });
+  }
 
   // ── 8. Distant Montmartre White-Domed Basilica (Sacré-Cœur) crowning the Northern Hill ──
   const basPos = runwayLocalToWorld(-120, -560);
@@ -490,6 +712,14 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
     const bp = runwayLocalToWorld(riverU + 16, cruiseV);
     bateau.position.set(bp.x, WATER_LEVEL + 0.35 + Math.sin(simTime * 1.8) * 0.14, bp.z);
     bateau.rotation.y = RUNWAY.headingRad;
+    for (const b of balloons) {
+      b.group.position.set(
+        b.baseX + Math.sin(simTime * 0.22 + b.phase) * 7.5,
+        b.baseY + Math.sin(simTime * 0.48 + b.phase) * 3.8,
+        b.baseZ + Math.cos(simTime * 0.19 + b.phase) * 5.2
+      );
+      b.group.rotation.y = simTime * 0.12 + b.phase;
+    }
   }
 
   return { group, colliders, footprints, update };

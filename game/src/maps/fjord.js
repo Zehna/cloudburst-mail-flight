@@ -71,7 +71,17 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     envMapIntensity: 1.0,
   });
   const matWinLit = new THREE.MeshBasicMaterial({ color: '#ffe194' });
-  const matCraneTeal = new THREE.MeshStandardMaterial({ color: '#227c85', roughness: 0.46, metalness: 0.48 });
+  const matCraneYellow = new THREE.MeshStandardMaterial({ color: '#e5a922', roughness: 0.42, metalness: 0.44, envMapIntensity: 0.65 });
+  const matGlassTeal = new THREE.MeshStandardMaterial({
+    color: '#3a7a96',
+    emissive: '#1a4256',
+    emissiveIntensity: 0.32,
+    roughness: 0.16,
+    metalness: 0.72,
+    envMapIntensity: 0.98,
+  });
+  const matSnowRoof = new THREE.MeshStandardMaterial({ color: '#f2f6fb', roughness: 0.86, metalness: 0.02, envMapIntensity: 0.30 });
+  const matZeppelin = new THREE.MeshStandardMaterial({ color: '#dcd7cc', roughness: 0.34, metalness: 0.56, envMapIntensity: 0.85 });
   const matPine = new THREE.MeshStandardMaterial({ color: '#29573b', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.20 });
   const matPineDark = new THREE.MeshStandardMaterial({ color: '#1d422c', roughness: 0.96, metalness: 0.0, flatShading: true, envMapIntensity: 0.20 });
 
@@ -232,10 +242,115 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     colliders.push({ label: ts.name, type: 'cylinder', x: wp.x, z: wp.z, yMin: CITY_Y, yMax: CITY_Y + ts.h + 18, radius: ts.w * 0.56 });
   }
 
-  // Supporting Midtown Skyline Blocks strictly occupying empty parcel cells (ZERO overlap!)
+  // ── 2b. Exoskeletal Teal-Glass Helipad Skyscraper (Parcel u = 60, v = -48 — Board 4 Row 1 Col 2!) ──
+  const gTowerPos = runwayLocalToWorld(60, -48);
+  registerFootprint('Glass Helipad Tower', 60, -48, 9.5, 9.5);
+  const gTower = new THREE.Group();
+  gTower.position.set(gTowerPos.x, CITY_Y, gTowerPos.z);
+  gTower.rotation.y = RUNWAY.headingRad;
+  const gPodium = new THREE.Mesh(new THREE.BoxGeometry(18.2, 6.2, 18.2), matConcrete);
+  gPodium.position.y = 3.1;
+  const gShaft = new THREE.Mesh(new THREE.BoxGeometry(15.6, 66, 15.6), matGlassTeal);
+  gShaft.position.y = 39.0;
+  gShaft.castShadow = true;
+  const gRim = new THREE.Mesh(new THREE.BoxGeometry(16.4, 2.2, 16.4), matSeawall);
+  gRim.position.y = 72.5;
+  // Rooftop concrete Helipad ring + crisp white "H" + corner aviation beacon
+  const gPad = new THREE.Mesh(new THREE.RingGeometry(4.4, 5.2, 20), new THREE.MeshBasicMaterial({ color: '#ffcf4d', side: THREE.DoubleSide }));
+  gPad.rotation.x = -Math.PI * 0.5;
+  gPad.position.y = 73.7;
+  const gH1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.2, 4.4), matSnowRoof);
+  gH1.position.set(-1.5, 73.72, 0);
+  const gH2 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.2, 4.4), matSnowRoof);
+  gH2.position.set(1.5, 73.72, 0);
+  const gH3 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.2, 0.9), matSnowRoof);
+  gH3.position.set(0, 73.72, 0);
+  gTower.add(gPodium, gShaft, gRim, gPad, gH1, gH2, gH3);
+  // Signature diagonal steel exoskeletal X-bracing on all 4 curtain-wall faces!
+  for (const [fx, fz, ry] of [[0, 7.95, 0], [0, -7.95, Math.PI], [7.95, 0, Math.PI * 0.5], [-7.95, 0, -Math.PI * 0.5]]) {
+    for (const yBand of [22, 52]) {
+      for (const tilt of [-0.46, 0.46]) {
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.65, 29, 0.42), matSeawall);
+        brace.position.set(fx, yBand, fz);
+        brace.rotation.y = ry;
+        brace.rotation.z = tilt;
+        gTower.add(brace);
+      }
+    }
+  }
+  group.add(gTower);
+  colliders.push({ label: 'Glass Helipad Tower', type: 'cylinder', x: gTowerPos.x, z: gTowerPos.z, yMin: CITY_Y, yMax: CITY_Y + 76, radius: 10 });
+
+  // ── 2c. Art-Deco Airship Mooring Mast (Parcel u = 60, v = -84) + Cruising Silver Zeppelin (Board 4 Row 3 Col 4!) ──
+  const mastPos = runwayLocalToWorld(60, -84);
+  registerFootprint('Airship Mooring Mast', 60, -84, 9.5, 9.5);
+  const mooringMast = new THREE.Group();
+  mooringMast.position.set(mastPos.x, CITY_Y, mastPos.z);
+  mooringMast.rotation.y = RUNWAY.headingRad;
+  const mBase = new THREE.Mesh(new THREE.BoxGeometry(15.2, 10.0, 15.2), matConcrete);
+  mBase.position.y = 5.0;
+  const mCollar = new THREE.Mesh(new THREE.BoxGeometry(16.0, 1.5, 16.0), matGoldCrown);
+  mCollar.position.y = 10.4;
+  mooringMast.add(mBase, mCollar);
+  // Tapered 4-leg brass/steel lattice tower shaft + observation crown + glowing mooring lantern
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.95, 48, 6), matGoldCrown);
+      leg.position.set(sx * 4.2, 34, sz * 4.2);
+      leg.rotation.z = sx * 0.068;
+      leg.rotation.x = -sz * 0.068;
+      mooringMast.add(leg);
+    }
+  }
+  for (const ty of [22, 34, 46, 56]) {
+    const sp = 10.8 - (ty - 10) * 0.12;
+    const ring = new THREE.Mesh(new THREE.BoxGeometry(sp, 1.2, sp), matSeawall);
+    ring.position.y = ty;
+    mooringMast.add(ring);
+  }
+  const mDeck = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4.4, 3.6, 10), matGoldCrown);
+  mDeck.position.y = 59.5;
+  const mSpire = new THREE.Mesh(new THREE.ConeGeometry(1.6, 9.5, 8), matGoldCrown);
+  mSpire.position.y = 66.0;
+  const mBeacon = new THREE.Mesh(new THREE.SphereGeometry(1.2, 8, 8), matWinLit);
+  mBeacon.position.y = 71.2;
+  mooringMast.add(mDeck, mSpire, mBeacon);
+  group.add(mooringMast);
+  colliders.push({ label: 'Airship Mooring Mast', type: 'cylinder', x: mastPos.x, z: mastPos.z, yMin: CITY_Y, yMax: CITY_Y + 72, radius: 9 });
+
+  // Vintage Ribbed Silver-and-Cream Zeppelin Airship cruising high above the Fjord Narrows!
+  const zeppelin = new THREE.Group();
+  const zPts = [
+    new THREE.Vector2(0.2, -26),
+    new THREE.Vector2(4.6, -20),
+    new THREE.Vector2(7.6, -10),
+    new THREE.Vector2(8.2, 0),
+    new THREE.Vector2(7.4, 11),
+    new THREE.Vector2(4.2, 20),
+    new THREE.Vector2(0.3, 25),
+  ];
+  const zHullG = new THREE.LatheGeometry(zPts, 16);
+  zHullG.rotateX(Math.PI * 0.5);
+  const zHull = new THREE.Mesh(zHullG, matZeppelin);
+  const zBand1 = new THREE.Mesh(new THREE.TorusGeometry(7.95, 0.42, 6, 18), matGoldCrown);
+  zBand1.position.z = -5;
+  const zBand2 = new THREE.Mesh(new THREE.TorusGeometry(7.65, 0.36, 6, 18), matBridgeOrange);
+  zBand2.position.z = 8;
+  const zGondola = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.8, 12.5), matSeawall);
+  zGondola.position.set(0, -8.8, -2.5);
+  const zWin = new THREE.Mesh(new THREE.BoxGeometry(3.35, 1.1, 8.8), matWinLit);
+  zWin.position.set(0, -8.6, -2.5);
+  // Cruciform tail fins
+  const zFinV = new THREE.Mesh(new THREE.BoxGeometry(0.45, 13.5, 7.5), matBridgeOrange);
+  zFinV.position.set(0, 0, 17.5);
+  const zFinH = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.45, 7.5), matZeppelin);
+  zFinH.position.set(0, 0, 17.5);
+  zeppelin.add(zHull, zBand1, zBand2, zGondola, zWin, zFinV, zFinH);
+  group.add(zeppelin);
+  const zepOrigin = runwayLocalToWorld(-24, -196);
+
+  // Supporting Midtown Skyline Blocks strictly occupying remaining empty parcel cells (ZERO overlap!)
   const midtownParcels = [
-    { u: 60, v: -84, w: 16, d: 16, h: 48 },
-    { u: 60, v: -48, w: 16, d: 18, h: 58 },
     { u: 60, v: -12, w: 16, d: 16, h: 42 },
     { u: 60, v: 24, w: 16, d: 16, h: 34 },
     { u: 92, v: -48, w: 18, d: 18, h: 66 },
@@ -259,27 +374,103 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matCityBlock, blockTransforms, { castShadow: true }));
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matConcrete, roofCapTransforms));
 
-  // ── 3. Engineered Concrete Container Wharf, Port Gantry Cranes & Freighter (u = +78, v = +88) ──
+  // ── 3. Engineered Concrete Container Wharf, Yellow Rail Gantry Cranes, Freighter & Tugboat (Board 4!) ──
   const wharfPos = runwayLocalToWorld(78, 88);
   const wharf = new THREE.Mesh(new THREE.BoxGeometry(72, CITY_Y + 2, 56), matConcrete);
   wharf.position.set(wharfPos.x, CITY_Y * 0.5, wharfPos.z);
   wharf.rotation.y = RUNWAY.headingRad;
   group.add(wharf);
 
+  // Port-Yellow A-Frame Lattice Rail Gantry Cranes with suspended orange spreader & lifted container!
   for (let c = 0; c < 2; c++) {
     const cp = runwayLocalToWorld(70 + c * 24, 88);
     const crane = new THREE.Group();
     crane.position.set(cp.x, CITY_Y, cp.z);
     crane.rotation.y = RUNWAY.headingRad;
     for (const lx of [-5.5, 5.5]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(1.8, 28, 1.8), matCraneTeal);
-      leg.position.set(lx, 14, 0);
-      crane.add(leg);
+      for (const lz of [-3.6, 3.6]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(1.3, 30, 1.3), matCraneYellow);
+        leg.position.set(lx, 15, lz);
+        leg.castShadow = true;
+        crane.add(leg);
+      }
+      const xTie = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.2, 8.2), matCraneYellow);
+      xTie.position.set(lx, 16, 0);
+      crane.add(xTie);
     }
-    const jib = new THREE.Mesh(new THREE.BoxGeometry(34, 2.2, 4.0), matCraneTeal);
-    jib.position.set(4, 26.5, 0);
-    crane.add(jib);
+    const jib = new THREE.Mesh(new THREE.BoxGeometry(38, 2.2, 4.4), matCraneYellow);
+    jib.position.set(4, 28.5, 0);
+    const apex = new THREE.Mesh(new THREE.BoxGeometry(2.2, 8.5, 6.2), matCraneYellow);
+    apex.position.set(0, 33.5, 0);
+    const trolley = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.4, 3.2), matBridgeOrange);
+    trolley.position.set(-10 + c * 16, 26.2, 0);
+    const cableL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 9.5, 4), matSeawall);
+    cableL.position.set(-10 + c * 16, 21.0, 0);
+    const liftedBox = new THREE.Mesh(new THREE.BoxGeometry(3.6, 3.0, 7.6), matBridgeOrange);
+    liftedBox.position.set(-10 + c * 16, 15.2, 0);
+    crane.add(jib, apex, trolley, cableL, liftedBox);
     group.add(crane);
+  }
+
+  // Heavy Harbor Tugboat with black rubber tire fenders & red-white wheelhouse (Board 4 Row 2 Col 4!)
+  const tugboat = new THREE.Group();
+  const tugHull = new THREE.Mesh(new THREE.BoxGeometry(6.8, 2.8, 16.5), new THREE.MeshStandardMaterial({ color: '#21303f', roughness: 0.56 }));
+  tugHull.position.y = 1.1;
+  const tugDeck = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.5, 15.6), matBridgeOrange);
+  tugDeck.position.y = 2.6;
+  const tugHouse = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.4, 6.2), mats.stucco);
+  tugHouse.position.set(0, 4.4, 0.5);
+  const tugBridge = new THREE.Mesh(new THREE.BoxGeometry(5.0, 1.3, 4.4), matWinLit);
+  tugBridge.position.set(0, 5.1, 0.1);
+  const tugFunnel = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.95, 3.6, 8), matCraneYellow);
+  tugFunnel.position.set(0, 6.8, 2.2);
+  const tugFunnelTop = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.9, 8), matSeawall);
+  tugFunnelTop.position.set(0, 8.4, 2.2);
+  tugboat.add(tugHull, tugDeck, tugHouse, tugBridge, tugFunnel, tugFunnelTop);
+  const tireMat = new THREE.MeshStandardMaterial({ color: '#1b1d20', roughness: 0.92 });
+  for (const sx of [-3.55, 3.55]) {
+    for (const tz of [-4.8, -1.6, 1.6, 4.8]) {
+      const tire = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.24, 6, 10), tireMat);
+      tire.rotation.y = Math.PI * 0.5;
+      tire.position.set(sx, 1.4, tz);
+      tugboat.add(tire);
+    }
+  }
+  const tugPos = runwayLocalToWorld(-62, 34);
+  tugboat.position.set(tugPos.x, WATER_LEVEL + 0.3, tugPos.z);
+  tugboat.rotation.y = RUNWAY.headingRad - 0.35;
+  group.add(tugboat);
+
+  // ── 3b. Snow-Capped Alpine Timber Chalets nestled cleanly along Harbor & Fjord Terraces (Board 4 Row 1 Col 3!) ──
+  const chaletSpecs = [
+    { u: 36, v: -82, rot: -0.35, baseY: CITY_Y },
+    { u: 36, v: -56, rot: 0.22, baseY: CITY_Y },
+    { u: 36, v: -28, rot: -0.18, baseY: CITY_Y },
+  ];
+  for (const cs of chaletSpecs) {
+    const wp = runwayLocalToWorld(cs.u, cs.v);
+    registerFootprint(`AlpineChalet_${cs.u}_${cs.v}`, cs.u, cs.v, 7.5, 7.5);
+    const ch = new THREE.Group();
+    ch.position.set(wp.x, cs.baseY, wp.z);
+    ch.rotation.y = RUNWAY.headingRad + cs.rot;
+    const stoneBase = new THREE.Mesh(new THREE.BoxGeometry(11.6, 2.4, 9.6), matSeawall);
+    stoneBase.position.y = 1.2;
+    const timberBody = new THREE.Mesh(new THREE.BoxGeometry(10.4, 5.2, 8.4), mats.wood);
+    timberBody.position.y = 4.8;
+    timberBody.castShadow = true;
+    const balcony = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.85, 2.2), mats.wood);
+    balcony.position.set(0, 4.6, 4.8);
+    const winGlow = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.9, 8.6), matWinLit);
+    winGlow.position.y = 5.0;
+    const snowGable = new THREE.Mesh(new THREE.ConeGeometry(8.6, 4.8, 4), matSnowRoof);
+    snowGable.rotation.y = Math.PI * 0.25;
+    snowGable.scale.set(1.22, 1.0, 1.05);
+    snowGable.position.y = 9.8;
+    snowGable.castShadow = true;
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.3, 3.2, 1.3), matSeawall);
+    chimney.position.set(2.6, 10.6, -1.4);
+    ch.add(stoneBase, timberBody, balcony, winGlow, snowGable, chimney);
+    group.add(ch);
   }
 
   // Ocean Container Freighter moored cleanly in deep Fjord channel (u = -84, v = +62)
@@ -365,13 +556,90 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     group.add(peak);
   }
 
-  // Glacial Cliff Waterfall plunging down the West Fjord Wall into sapphire fjord water
+  // ── 4b. Curved Concrete Hydroelectric Arch Dam + Spillway Waterfall & Turbine Powerhouse (Board 4 Row 3 Col 3!) ──
   const wfMat = createWaterfallFlowMaterial();
   const wfPos = runwayLocalToWorld(-212, -88);
-  const wfMesh = new THREE.Mesh(new THREE.PlaneGeometry(11, 95, 2, 8), wfMat);
-  wfMesh.position.set(wfPos.x, 48, wfPos.z);
-  wfMesh.rotation.y = RUNWAY.headingRad + Math.PI * 0.5;
-  group.add(wfMesh);
+  const damGroup = new THREE.Group();
+  damGroup.position.set(wfPos.x, WATER_LEVEL, wfPos.z);
+  damGroup.rotation.y = RUNWAY.headingRad + Math.PI * 0.5;
+  // Curved concave concrete arch dam wall wedged cleanly into the West Fjord basalt canyon
+  const damArc = new THREE.Mesh(
+    new THREE.CylinderGeometry(52, 56, 86, 18, 1, true, -0.58, 1.16),
+    new THREE.MeshStandardMaterial({ color: '#9ca3aa', roughness: 0.86, metalness: 0.04, side: THREE.DoubleSide })
+  );
+  damArc.position.set(0, 43, -46);
+  damGroup.add(damArc);
+  for (const ix of [-22, 22]) {
+    const intakeTower = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 92, 10), matSeawall);
+    intakeTower.position.set(ix, 46, -2);
+    damGroup.add(intakeTower);
+  }
+  const powerhouse = new THREE.Mesh(new THREE.BoxGeometry(20, 14, 12), matConcrete);
+  powerhouse.position.set(22, 7, 10);
+  const phGlow = new THREE.Mesh(new THREE.BoxGeometry(14, 4.2, 12.2), matWinLit);
+  phGlow.position.set(22, 7.5, 10);
+  const wfMesh = new THREE.Mesh(new THREE.PlaneGeometry(16, 84, 2, 8), wfMat);
+  wfMesh.position.set(0, 43, 6.2);
+  const plungeFoam = new THREE.Mesh(
+    new THREE.RingGeometry(6, 15, 20),
+    new THREE.MeshBasicMaterial({ color: '#e8fbff', transparent: true, opacity: 0.58, depthWrite: false, side: THREE.DoubleSide })
+  );
+  plungeFoam.rotation.x = -Math.PI * 0.5;
+  plungeFoam.position.set(0, 0.35, 10);
+  damGroup.add(powerhouse, phGlow, wfMesh, plungeFoam);
+  group.add(damGroup);
+
+  // ── 4c. Fjord Cable-Car Gondola Station + Taut Cables + Animated Orange Gondola Cabins (Board 4 Row 1 Col 4!) ──
+  const gondPos = runwayLocalToWorld(-208, -142);
+  const gondolaSys = new THREE.Group();
+  gondolaSys.position.set(gondPos.x, 42, gondPos.z);
+  gondolaSys.rotation.y = RUNWAY.headingRad;
+  const gStation = new THREE.Mesh(new THREE.BoxGeometry(14, 9.5, 11), mats.wood);
+  gStation.position.y = 4.8;
+  const gRoof = new THREE.Mesh(new THREE.ConeGeometry(10.5, 4.2, 4), matSnowRoof);
+  gRoof.rotation.y = Math.PI * 0.25;
+  gRoof.position.y = 11.4;
+  const gPylon = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.45, 22, 6), matSeawall);
+  gPylon.position.set(-48, 38, 0);
+  gondolaSys.add(gStation, gRoof, gPylon);
+  for (const cz of [-2.4, 2.4]) {
+    const cable = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(0, 7.5, cz), new THREE.Vector3(-95, 76, cz)), 6, 0.22, 4, false),
+      matSeawall
+    );
+    gondolaSys.add(cable);
+  }
+  const gondolaCab = new THREE.Group();
+  const cabBox = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.4, 3.2), matBridgeOrange);
+  const cabWin = new THREE.Mesh(new THREE.BoxGeometry(4.55, 1.4, 2.6), matWinLit);
+  cabWin.position.y = 0.4;
+  const cabHanger = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.4, 4), matSeawall);
+  cabHanger.position.y = 3.2;
+  gondolaCab.add(cabBox, cabWin, cabHanger);
+  gondolaSys.add(gondolaCab);
+  group.add(gondolaSys);
+
+  // ── 4d. Alpine Stone Arch Rail Viaduct across High Northern Gorge (Board 4 Row 2 Col 2!) ──
+  const viaPos = runwayLocalToWorld(-212, -248);
+  const viaduct = new THREE.Group();
+  viaduct.position.set(viaPos.x, 44, viaPos.z);
+  viaduct.rotation.y = RUNWAY.headingRad + 0.18;
+  const vDeck = new THREE.Mesh(new THREE.BoxGeometry(88, 3.2, 10), matSeawall);
+  vDeck.position.y = 26;
+  viaduct.add(vDeck);
+  for (const px of [-36, -18, 0, 18, 36]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(4.6, 30, 10.6), matSeawall);
+    pier.position.set(px, 11, 0);
+    const catPole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 9.5, 5), matSeawall);
+    catPole.position.set(px, 32, 4.2);
+    viaduct.add(pier, catPole);
+    if (px < 36) {
+      const archSpan = new THREE.Mesh(new THREE.TorusGeometry(6.8, 1.6, 6, 14, Math.PI), matSeawall);
+      archSpan.position.set(px + 9, 18, 0);
+      viaduct.add(archSpan);
+    }
+  }
+  group.add(viaduct);
 
   // ── 5. Waterfront Helipad ("H") cleanly separated 28m north of Windsock pole (u = -22, v = 14!) ──
   const heliPos = runwayLocalToWorld(-22, 14);
@@ -426,6 +694,17 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     const fp = runwayLocalToWorld(-118, fv);
     ferry.position.set(fp.x, WATER_LEVEL + 0.4 + Math.sin(simTime * 1.9) * 0.16, fp.z);
     ferry.rotation.y = RUNWAY.headingRad;
+    // Heavy harbor tugboat gentle harbor bobbing
+    tugboat.position.y = WATER_LEVEL + 0.35 + Math.sin(simTime * 2.2 + 0.8) * 0.14;
+    // Vintage Silver Zeppelin serenely cruising high over the Fjord Narrows & 260m Orange Bridge!
+    const za = simTime * 0.09 + 0.42;
+    const zx = zepOrigin.x + Math.cos(za) * 44;
+    const zz = zepOrigin.z + Math.sin(za) * 32;
+    zeppelin.position.set(zx, 134 + Math.sin(simTime * 0.5) * 3.5, zz);
+    zeppelin.rotation.y = Math.atan2(Math.sin(za) * 44, -Math.cos(za) * 32);
+    // Cable-car gondola cabin gliding smoothly up & down the Alpine Fjord traction wire
+    const gt = 0.5 + Math.sin(simTime * 0.32) * 0.36;
+    gondolaCab.position.set(-gt * 90, 4.2 + gt * 66, 2.4);
   }
 
   return { group, colliders, footprints, update };

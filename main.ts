@@ -48,6 +48,7 @@ const REQUIRED_OFFLINE_FILES = [
   'game/src/living.js',
   'game/src/fleet.js',
   'game/src/optimizer.js',
+  'game/src/catalog.js',
   'game/src/maps/japan.js',
   'game/src/maps/paris.js',
   'game/src/maps/fjord.js',

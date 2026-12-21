@@ -222,6 +222,29 @@ export function buildCoastalLighthouseAsset(mats) {
   finial.position.y = 49.0;
   lhGroup.add(finial);
 
+  // Attached Gabled Limestone Lighthouse Keeper's Cottage (Board 1 precision upgrade!)
+  const keeper = new THREE.Group();
+  keeper.position.set(8.6, 2.2, 2.4);
+  keeper.rotation.y = -0.35;
+  const kBase = new THREE.Mesh(new THREE.BoxGeometry(8.2, 2.6, 6.2), mats.cliff);
+  kBase.position.y = 0.6;
+  const kWall = new THREE.Mesh(new THREE.BoxGeometry(7.6, 4.4, 5.6), mats.stucco);
+  kWall.position.y = 3.8;
+  kWall.castShadow = true;
+  const kRoof = new THREE.Mesh(new THREE.ConeGeometry(5.6, 3.2, 4), mats.roofTerra);
+  kRoof.rotation.y = Math.PI * 0.25;
+  kRoof.scale.set(1.22, 1.0, 0.92);
+  kRoof.position.y = 7.5;
+  kRoof.castShadow = true;
+  const kChimney = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.8, 1.1), mats.roofTerra);
+  kChimney.position.set(2.0, 8.2, -0.8);
+  const kWin = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.5, 5.78), mats.warmGlow);
+  kWin.position.set(0.6, 4.1, 0);
+  const kDoor = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.6, 0.35), mats.wood);
+  kDoor.position.set(-1.8, 3.1, 2.82);
+  keeper.add(kBase, kWall, kRoof, kChimney, kWin, kDoor);
+  lhGroup.add(keeper);
+
   // Twin rotating Volumetric God-Ray amber beams (zero hard cone edges!)
   const beamPivot = new THREE.Group();
   beamPivot.position.y = 41.2;
@@ -347,41 +370,66 @@ export function buildControlTowerAsset(mats) {
   stair.rotation.x = 0.28;
   tower.add(stair);
 
-  // Wraparound reflective control cab + corner mullions
+  // Sloped timber entryway awning + "RWY 35" coastal plaque + twin corner beacon poles
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.35, 2.4), mats.wood);
+  awning.position.set(0, 4.4, 4.4);
+  awning.rotation.x = 0.32;
+  tower.add(awning);
+  const entryDoor = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.4, 0.35), mats.wood);
+  entryDoor.position.set(0, 2.5, 3.65);
+  tower.add(entryDoor);
+
+  // Exterior steel observation catwalk deck & railing around panoramic ATC glass cab
+  const catwalk = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 6.2, 0.9, 8), mats.iron);
+  catwalk.position.y = 15.6;
+  tower.add(catwalk);
+  const catRail = new THREE.Mesh(new THREE.TorusGeometry(6.4, 0.14, 6, 16), mats.iron);
+  catRail.rotation.x = Math.PI * 0.5;
+  catRail.position.y = 16.9;
+  tower.add(catRail);
+
+  // Outward-canted panoramic blue-tinted ATC control cab + corner mullions
   const cab = new THREE.Mesh(
-    new THREE.BoxGeometry(9.6, 4.2, 9.6),
+    new THREE.CylinderGeometry(5.8, 4.9, 4.3, 8),
     new THREE.MeshStandardMaterial({
-      color: '#76cce8',
-      roughness: 0.16,
-      metalness: 0.72,
+      color: '#6bc4e4',
+      roughness: 0.14,
+      metalness: 0.74,
       emissive: '#ffce7a',
-      emissiveIntensity: 0.26,
-      envMapIntensity: 0.95,
+      emissiveIntensity: 0.30,
+      envMapIntensity: 0.98,
     })
   );
-  cab.position.y = 17.8;
+  cab.rotation.y = Math.PI / 8;
+  cab.position.y = 18.0;
   tower.add(cab);
-  for (const cx of [-4.8, 4.8]) {
-    for (const cz of [-4.8, 4.8]) {
-      const mul = new THREE.Mesh(new THREE.BoxGeometry(0.38, 4.4, 0.38), mats.iron);
-      mul.position.set(cx, 17.8, cz);
-      tower.add(mul);
-    }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const mul = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.4, 0.32), mats.iron);
+    mul.position.set(Math.cos(a) * 5.25, 18.0, Math.sin(a) * 5.25);
+    tower.add(mul);
   }
 
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(8.2, 3.6, 4), mats.roofTeal);
-  roof.rotation.y = Math.PI * 0.25;
-  roof.position.y = 21.8;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(7.2, 2.8, 8), mats.roofTeal);
+  roof.rotation.y = Math.PI / 8;
+  roof.position.y = 21.6;
   roof.castShadow = true;
   tower.add(roof);
 
-  // Top weather/radar antenna crossbar
+  // Spinning white parabolic ATC Radar Dish + dual weather anemometer masts
   const radarPivot = new THREE.Group();
-  radarPivot.position.y = 24.4;
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.20, 2.6, 6), mats.iron);
+  radarPivot.position.y = 23.6;
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 2.6, 6), mats.iron);
   radarPivot.add(mast);
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.35, 0.35), mats.brass);
-  bar.position.y = 1.2;
+  const dish = new THREE.Mesh(
+    new THREE.SphereGeometry(1.45, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.42),
+    new THREE.MeshStandardMaterial({ color: '#f3f6fa', roughness: 0.35, metalness: 0.25, side: THREE.DoubleSide })
+  );
+  dish.rotation.x = Math.PI * 0.48;
+  dish.position.set(0, 1.5, 0.2);
+  radarPivot.add(dish);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, 0.24), mats.brass);
+  bar.position.y = 0.85;
   radarPivot.add(bar);
   tower.add(radarPivot);
 
@@ -719,13 +767,20 @@ export function buildHarborPierAndFuelBuoyAsset(mats) {
   fuelTank.rotation.z = Math.PI * 0.5;
   fuelTank.position.y = 2.9;
   fuelGroup.add(fuelTank);
-  // Steel lattice tower + blinking amber top beacon
-  const beaconMast = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.85, 5.2, 6), mats.iron);
-  beaconMast.position.y = 5.4;
+  // Steel lattice tower + twin angled blue solar panels + blinking amber top beacon (Board 1 precision!)
+  const beaconMast = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 2.15, 5.8, 4), mats.barrel);
+  beaconMast.position.y = 5.6;
   fuelGroup.add(beaconMast);
+  const solarMat = new THREE.MeshStandardMaterial({ color: '#1b4a7a', roughness: 0.22, metalness: 0.65, envMapIntensity: 0.9 });
+  for (const side of [-1, 1]) {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.5, 0.14), solarMat);
+    panel.position.set(0, 5.8, side * 1.45);
+    panel.rotation.x = side * 0.28;
+    fuelGroup.add(panel);
+  }
   const buoyBeaconMat = new THREE.MeshBasicMaterial({ color: '#ffca52' });
-  const buoyBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 10), buoyBeaconMat);
-  buoyBeacon.position.y = 8.4;
+  const buoyBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 10), buoyBeaconMat);
+  buoyBeacon.position.y = 9.0;
   fuelGroup.add(buoyBeacon);
   const fuelHalo = new THREE.Mesh(
     new THREE.TorusGeometry(13.5, 0.55, 8, 32),
@@ -740,6 +795,74 @@ export function buildHarborPierAndFuelBuoyAsset(mats) {
 }
 
 /**
+ * Asset 07b: Over-Water Stilt Coral Bungalow (Board 1 Row 1 Col 1) — 4 timber pilings in lagoon,
+ * veranda deck with wrap-around railings, water ladder, warm doorway & woven thatched hip roof.
+ */
+export function buildStiltCoralBungalowAsset(mats, scale = 1.0) {
+  const g = new THREE.Group();
+  const thatchMat = new THREE.MeshStandardMaterial({
+    color: '#c9a462',
+    bumpMap: mats.roof.bumpMap,
+    bumpScale: 0.45,
+    roughness: 0.94,
+    metalness: 0.0,
+    flatShading: true,
+    envMapIntensity: 0.22,
+  });
+  for (const px of [-3.4, 3.4]) {
+    for (const pz of [-3.0, 3.0]) {
+      const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 7.2, 7), mats.wood);
+      piling.position.set(px, -0.8, pz);
+      g.add(piling);
+    }
+  }
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.55, 8.2), mats.wood);
+  deck.position.y = 2.6;
+  deck.castShadow = true;
+  deck.receiveShadow = true;
+  g.add(deck);
+  // Veranda railing posts & top rails around front porch
+  const frontRail = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.24, 0.22), mats.wood);
+  frontRail.position.set(0, 3.85, 3.85);
+  g.add(frontRail);
+  for (const rx of [-4.0, -1.6, 1.6, 4.0]) {
+    const rp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.3, 0.22), mats.wood);
+    rp.position.set(rx, 3.3, 3.85);
+    g.add(rp);
+  }
+  // Wooden lagoon swim ladder descending into turquoise water
+  for (const lx of [-0.65, 0.65]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.4, 0.16), mats.wood);
+    rail.position.set(lx, 1.2, 4.25);
+    rail.rotation.x = 0.22;
+    g.add(rail);
+  }
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.4, 5.4), mats.crate);
+  cabin.position.set(0, 4.55, -0.6);
+  cabin.castShadow = true;
+  g.add(cabin);
+  const doorGlow = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.3, 0.24), mats.warmGlow);
+  doorGlow.position.set(0, 4.1, 2.15);
+  g.add(doorGlow);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(6.6, 3.6, 4), thatchMat);
+  roof.rotation.y = Math.PI * 0.25;
+  roof.scale.set(1.16, 1.0, 1.05);
+  roof.position.set(0, 7.9, -0.4);
+  roof.castShadow = true;
+  g.add(roof);
+  // Turquoise water ripple ring around pilings
+  const ripple = new THREE.Mesh(
+    new THREE.RingGeometry(4.8, 6.2, 20),
+    new THREE.MeshBasicMaterial({ color: '#e6fdff', transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide })
+  );
+  ripple.rotation.x = -Math.PI * 0.5;
+  ripple.position.y = 0.25;
+  g.add(ripple);
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/**
  * Asset 08: Curved-Hull Tropical Sailboat (v7.5) — swept wooden hull with navy trim,
  * teak deck cabin, billowed cambered mainsail + jib, rigging, and Kelvin V-Wake.
  */
@@ -748,34 +871,53 @@ export function buildSailboatAsset(route, mats, wakeMat, wakeGeom) {
   const hullMat = new THREE.MeshStandardMaterial({ color: route.hullCol, roughness: 0.44, metalness: 0.14, envMapIntensity: 0.55 });
   const navyTrimMat = new THREE.MeshStandardMaterial({ color: '#1b3556', roughness: 0.46, metalness: 0.12 });
   const sailMat = new THREE.MeshStandardMaterial({ color: route.sailCol, side: THREE.DoubleSide, roughness: 0.86, envMapIntensity: 0.28 });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: '#dc4430', side: THREE.DoubleSide, roughness: 0.84, envMapIntensity: 0.28 });
 
-  // Sculpted curved boat hull using squeezed LatheGeometry profile (bow tapers cleanly to point)
-  const hullPts = [
-    new THREE.Vector2(0.05, -7.8),
-    new THREE.Vector2(1.45, -4.8),
-    new THREE.Vector2(2.35, -1.2),
-    new THREE.Vector2(2.40, 2.2),
-    new THREE.Vector2(1.85, 5.4),
-    new THREE.Vector2(0.45, 6.6),
-  ];
-  const hullG = new THREE.LatheGeometry(hullPts, 12);
-  hullG.rotateX(Math.PI * 0.5);
-  hullG.scale(1.0, 0.58, 1.0);
-  const hull = new THREE.Mesh(hullG, hullMat);
-  hull.position.y = 0.35;
-  hull.castShadow = true;
-  b.add(hull);
+  if (route.isCatamaran) {
+    // Twin-pontoon Red-Striped Tropical Catamaran (Board 1 Row 1 Col 4!)
+    for (const sx of [-2.35, 2.35]) {
+      const pnt = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 12.6, 10), hullMat);
+      pnt.rotation.x = Math.PI * 0.5;
+      pnt.scale.set(0.88, 1.0, 0.72);
+      pnt.position.set(sx, 0.55, 0);
+      pnt.castShadow = true;
+      b.add(pnt);
+    }
+    const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.45, 7.2), mats.wood);
+    bridgeDeck.position.set(0, 1.15, 0.5);
+    const tramp = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), sailMat);
+    tramp.rotation.x = -Math.PI * 0.5;
+    tramp.position.set(0, 1.22, -3.4);
+    b.add(bridgeDeck, tramp);
+  } else {
+    // Sculpted curved boat hull using squeezed LatheGeometry profile (bow tapers cleanly to point)
+    const hullPts = [
+      new THREE.Vector2(0.05, -7.8),
+      new THREE.Vector2(1.45, -4.8),
+      new THREE.Vector2(2.35, -1.2),
+      new THREE.Vector2(2.40, 2.2),
+      new THREE.Vector2(1.85, 5.4),
+      new THREE.Vector2(0.45, 6.6),
+    ];
+    const hullG = new THREE.LatheGeometry(hullPts, 12);
+    hullG.rotateX(Math.PI * 0.5);
+    hullG.scale(1.0, 0.58, 1.0);
+    const hull = new THREE.Mesh(hullG, hullMat);
+    hull.position.y = 0.35;
+    hull.castShadow = true;
+    b.add(hull);
 
-  // Navy sheer-line rub rail + teak deck + raised cabin trunk
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.25, 0.32, 10), mats.wood);
-  deck.scale.set(0.96, 1, 2.55);
-  deck.position.set(0, 1.05, 0.15);
-  b.add(deck);
+    // Navy sheer-line rub rail + teak deck + raised cabin trunk
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.25, 0.32, 10), mats.wood);
+    deck.scale.set(0.96, 1, 2.55);
+    deck.position.set(0, 1.05, 0.15);
+    b.add(deck);
 
-  const trimBand = new THREE.Mesh(new THREE.CylinderGeometry(2.32, 2.28, 0.38, 12), navyTrimMat);
-  trimBand.scale.set(1.0, 1, 2.65);
-  trimBand.position.set(0, 0.85, 0.1);
-  b.add(trimBand);
+    const trimBand = new THREE.Mesh(new THREE.CylinderGeometry(2.32, 2.28, 0.38, 12), navyTrimMat);
+    trimBand.scale.set(1.0, 1, 2.65);
+    trimBand.position.set(0, 0.85, 0.1);
+    b.add(trimBand);
+  }
 
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.15, 3.6), mats.wood);
   cabin.position.set(0, 1.65, 1.2);
@@ -824,7 +966,15 @@ export function buildSailboatAsset(route, mats, wakeMat, wakeGeom) {
   mainSail.castShadow = true;
   sailRig.add(mainSail);
 
-  const jibSail = new THREE.Mesh(makeBillowedSail(5.2, 8.6, true), sailMat);
+  if (route.isCatamaran) {
+    for (const sy of [4.8, 7.6, 10.2]) {
+      const redBand = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.95, Math.max(1.4, 5.4 - (sy - 3) * 0.45)), stripeMat);
+      redBand.position.set(0.55, sy, 2.4 - (sy - 3) * 0.22);
+      sailRig.add(redBand);
+    }
+  }
+
+  const jibSail = new THREE.Mesh(makeBillowedSail(5.2, 8.6, true), route.isCatamaran ? stripeMat : sailMat);
   jibSail.position.set(-0.08, 3.05, -0.65);
   sailRig.add(jibSail);
   b.add(sailRig);

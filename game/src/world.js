@@ -30,11 +30,13 @@ import {
   buildLowClumpedGrassBatch,
   buildSailboatAsset,
   buildSeaplaneHangarAsset,
+  buildStiltCoralBungalowAsset,
   createSharedPbrMaterials,
   buildTerracedSeaArchAsset,
   buildTerracottaCottageAsset,
   buildWindBoostRingAsset,
 } from './assets.js';
+import { createJigsawWorldStreamer } from './catalog.js';
 import {
   buildCliffWaterfallAndMist,
   buildCoastalWindmill,
@@ -806,20 +808,37 @@ function buildBeaconBluffStructures(mats, isTropics = true) {
     });
   }
 
-  // Harbor Pier + Cargo Crates + Fuel Buoy (Tropics Beacon Bluff harbor only!)
+  // Harbor Pier + Cargo Crates + Fuel Buoy + Over-Water Stilt Coral Bungalows (Tropics only!)
   const pierAndBuoy = isTropics ? buildHarborPierAndFuelBuoyAsset(mats) : null;
   if (pierAndBuoy) group.add(pierAndBuoy.group);
 
-  // 3 Cruising Twin-Sail Boats with Kelvin V-Wakes (Tropics lagoon fleet)
+  if (isTropics) {
+    // 3 Over-Water Stilt Coral Bungalows cleanly placed in calm turquoise lagoon cove (Board 1 precision!)
+    const stiltSpots = [
+      { x: FUEL_BUOY.x + 24, z: FUEL_BUOY.z + 42, ry: -0.65, s: 1.05 },
+      { x: FUEL_BUOY.x + 48, z: FUEL_BUOY.z + 52, ry: -0.95, s: 0.96 },
+      { x: FUEL_BUOY.x + 6, z: FUEL_BUOY.z + 64, ry: -0.45, s: 1.02 },
+    ];
+    for (const st of stiltSpots) {
+      if (getTerrainHeight(st.x, st.z, 'tropics') < 0.8) {
+        const bung = buildStiltCoralBungalowAsset(mats, st.s);
+        bung.position.set(st.x, WATER_LEVEL, st.z);
+        bung.rotation.y = st.ry;
+        group.add(bung);
+      }
+    }
+  }
+
+  // 3 Cruising Lagoon Sailboats & Red-Striped Catamarans with Kelvin V-Wakes (Tropics lagoon fleet)
   const wakeMat = createKelvinWakeMaterial();
   const wakeGeom = new THREE.PlaneGeometry(26, 60, 1, 1);
   wakeGeom.rotateX(-Math.PI * 0.5);
   wakeGeom.translate(0, 0, 34);
   const boatRoutes = isTropics
     ? [
-        { cx: 55, cz: 30, rx: 115, rz: 95, speed: 0.14, phase: 0.4, hullCol: '#f7f1e3', sailCol: '#fff8ea' },
-        { cx: -120, cz: -140, rx: 68, rz: 74, speed: -0.17, phase: 2.1, hullCol: '#d94834', sailCol: '#fff4da' },
-        { cx: 265, cz: -165, rx: 90, rz: 105, speed: 0.12, phase: 4.3, hullCol: '#24587e', sailCol: '#fffaee' },
+        { cx: 55, cz: 30, rx: 115, rz: 95, speed: 0.14, phase: 0.4, hullCol: '#f7f1e3', sailCol: '#fff8ea', isCatamaran: true },
+        { cx: -120, cz: -140, rx: 68, rz: 74, speed: -0.17, phase: 2.1, hullCol: '#d94834', sailCol: '#fff4da', isCatamaran: false },
+        { cx: 265, cz: -165, rx: 90, rz: 105, speed: 0.12, phase: 4.3, hullCol: '#f4f6fa', sailCol: '#fffbf0', isCatamaran: true },
       ]
     : [];
   const sailboats = boatRoutes.map((route) => {
@@ -1155,6 +1174,22 @@ export function buildWorld(scene, preset, sortie, seed = 1, mapId = 'tropics') {
     colliders.push(...regionalWorld.colliders);
   }
 
+  // Deterministic Minecraft-Style Jigsaw Outer World Streamer (never overlaps hero core!)
+  const jigsawStreamer = createJigsawWorldStreamer({
+    biome: mapId,
+    worldSeed: 20261221 + seed * 131,
+    chunkSize: 180,
+    viewRadius: 3,
+    getTerrainHeight,
+    mats,
+    excludedCircles: [
+      { x: RUNWAY.x, z: RUNWAY.z, r: 385 },
+      { x: SEA_ARCH.x, z: SEA_ARCH.z, r: 95 },
+      { x: FUEL_BUOY.x, z: FUEL_BUOY.z, r: 105 },
+    ],
+  });
+  root.add(jigsawStreamer.group);
+
   // Articulated 9-Bird Coastal Seagull Flock soaring across every coastal theater!
   const seagullFlock = buildSeagullFlock(9);
   seagullFlock.group.position.set(62, 0, -105);
@@ -1227,6 +1262,7 @@ export function buildWorld(scene, preset, sortie, seed = 1, mapId = 'tropics') {
       if (harborLife) harborLife.update(timeSec, duskFactor);
       if (dolphinPod) dolphinPod.update(timeSec);
       if (regionalWorld) regionalWorld.update(timeSec);
+      if (jigsawStreamer && camera) jigsawStreamer.update(camera.position.x, camera.position.z);
       seagullFlock.update(timeSec);
 
       if (structures.radioLamp) {
