@@ -90,10 +90,22 @@ export function buildVolcanoPeakAndSmoke(preset) {
   shoulder.scale.set(1.25, 1.0, 0.85);
   root.add(shoulder);
 
+  // East & Southeast rugged volcanic flank buttresses so peak reads as a layered caldera massif
+  const buttressE = new THREE.Mesh(shoulderG, shoulderMat);
+  buttressE.position.set(128, 36, 48);
+  buttressE.scale.set(1.05, 0.88, 0.92);
+  buttressE.rotation.y = 1.4;
+  root.add(buttressE);
+  const buttressNE = new THREE.Mesh(shoulderG, shoulderMat);
+  buttressNE.position.set(58, 52, -108);
+  buttressNE.scale.set(0.85, 0.72, 0.78);
+  buttressNE.rotation.y = 2.6;
+  root.add(buttressNE);
+
   // Subtle warm magma glow seated deep inside the caldera rim
   const craterGlow = new THREE.Mesh(
-    new THREE.CircleGeometry(28, 14),
-    new THREE.MeshBasicMaterial({ color: '#ff8a42', transparent: true, opacity: 0.38 })
+    new THREE.CircleGeometry(30, 14),
+    new THREE.MeshBasicMaterial({ color: '#ff8a42', transparent: true, opacity: 0.44 })
   );
   craterGlow.rotation.x = -Math.PI * 0.5;
   craterGlow.position.y = 176;
@@ -120,6 +132,7 @@ export function buildVolcanoPeakAndSmoke(preset) {
   }
 
   function update(simTime, windDirX = 0.85, windDirZ = 0.32) {
+    craterGlow.material.opacity = 0.38 + Math.sin(simTime * 2.1) * 0.10;
     for (const p of smokePuffs) {
       const cycle = (simTime * 0.055 + p.phase) % 1.0;
       const rise = cycle * 155;

@@ -9,34 +9,57 @@ import { WATER_LEVEL } from './config.js';
 
 function createRibbon(maxPts, colorHex) {
   const positions = new Float32Array(maxPts * 2 * 3);
+  const alphas = new Float32Array(maxPts * 2);
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1));
   const indices = [];
   for (let i = 0; i < maxPts - 1; i++) {
     const a = i * 2;
     indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
   }
   geom.setIndex(indices);
-  const mat = new THREE.MeshBasicMaterial({
-    color: colorHex,
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0.42,
     depthWrite: false,
     side: THREE.DoubleSide,
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uOpacity: { value: 0.36 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aAlpha;
+      varying float vAlpha;
+      void main() {
+        vAlpha = aAlpha;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying float vAlpha;
+      void main() {
+        float a = vAlpha * uOpacity;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(uColor, a);
+      }
+    `,
   });
   const mesh = new THREE.Mesh(geom, mat);
   mesh.frustumCulled = false;
-  return { mesh, positions, history: [], maxPts };
+  return { mesh, mat, positions, alphas, history: [], maxPts };
 }
 
 function pushRibbon(ribbon, worldPt, halfWidth) {
   ribbon.history.unshift({ x: worldPt.x, y: worldPt.y, z: worldPt.z, w: halfWidth });
   if (ribbon.history.length > ribbon.maxPts) ribbon.history.pop();
   const arr = ribbon.positions;
+  const al = ribbon.alphas;
   for (let i = 0; i < ribbon.maxPts; i++) {
     const p = ribbon.history[Math.min(i, ribbon.history.length - 1)];
-    const taper = 1 - i / ribbon.maxPts;
-    const hw = p.w * taper;
+    const t = 1 - i / Math.max(1, ribbon.maxPts - 1);
+    const hw = p.w * (0.18 + 0.82 * t);
     const base = i * 6;
     arr[base] = p.x - hw;
     arr[base + 1] = p.y;
@@ -44,8 +67,13 @@ function pushRibbon(ribbon, worldPt, halfWidth) {
     arr[base + 3] = p.x + hw;
     arr[base + 4] = p.y;
     arr[base + 5] = p.z;
+    // Smooth quadratic fade-out along trail length (eliminates harsh cut-off bands!)
+    const fade = t * t * Math.min(1, i / 2.2);
+    al[i * 2] = fade;
+    al[i * 2 + 1] = fade;
   }
   ribbon.mesh.geometry.attributes.position.needsUpdate = true;
+  ribbon.mesh.geometry.attributes.aAlpha.needsUpdate = true;
 }
 
 export class FlightVFX {
@@ -213,8 +241,8 @@ export class FlightVFX {
       pushRibbon(this.leftRibbon, this.tmpL, trailW);
       pushRibbon(this.rightRibbon, this.tmpR, trailW);
     }
-    this.leftRibbon.mesh.material.opacity = state.boostTimer > 0 ? 0.62 : 0.36;
-    this.rightRibbon.mesh.material.opacity = this.leftRibbon.mesh.material.opacity;
+    this.leftRibbon.mat.uniforms.uOpacity.value = state.boostTimer > 0 ? 0.48 : 0.28;
+    this.rightRibbon.mat.uniforms.uOpacity.value = this.leftRibbon.mat.uniforms.uOpacity.value;
 
     // Progressive hull damage smoke (white steam < 60%, dark charcoal engine smoke < 40%)
     if (state.hull < 60 && !state.ended && Math.random() < dt * (state.hull < 40 ? 24 : 12)) {

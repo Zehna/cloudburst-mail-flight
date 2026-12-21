@@ -456,3 +456,92 @@ export function createWaterfallFlowMaterial() {
     `,
   });
 }
+
+/**
+ * Single-draw-call GPU ambient particle field (Sakura petals, Paris twilight dust,
+ * Alpine Fjord snow flurries, or golden Tropics sea-spray/sun motes).
+ */
+export function createAmbientParticles(biome, anchorX, anchorY, anchorZ, seed = 1) {
+  const count = biome === 'fjord' ? 220 : biome === 'japan' ? 180 : 150;
+  const positions = new Float32Array(count * 3);
+  const phases = new Float32Array(count);
+  let s = (seed * 1664525 + 1013904223) >>> 0;
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = 0; i < count; i++) {
+    positions[i * 3] = (rand() - 0.5) * 280;
+    positions[i * 3 + 1] = rand() * 110;
+    positions[i * 3 + 2] = (rand() - 0.5) * 280;
+    phases[i] = rand() * Math.PI * 2;
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geom.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+
+  const colorMap = {
+    japan: '#ffc2d6',
+    paris: '#ffdf9a',
+    fjord: '#eef6ff',
+    tropics: '#fff2c2',
+  };
+  const sizeMap = {
+    japan: 7.2,
+    paris: 5.4,
+    fjord: 6.2,
+    tropics: 5.0,
+  };
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: biome === 'paris' || biome === 'tropics' ? THREE.AdditiveBlending : THREE.NormalBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(colorMap[biome] || '#fff2c2') },
+      uSize: { value: sizeMap[biome] || 5.4 },
+      uFallSpeed: { value: biome === 'fjord' ? 14.0 : biome === 'japan' ? 6.5 : 2.2 },
+    },
+    vertexShader: /* glsl */ `
+      attribute float aPhase;
+      uniform float uTime;
+      uniform float uSize;
+      uniform float uFallSpeed;
+      varying float vAlpha;
+      void main() {
+        vec3 p = position;
+        float drift = uTime * 3.8 + aPhase * 3.0;
+        p.x = mod(p.x + drift * 1.4 + 140.0, 280.0) - 140.0;
+        p.y = mod(p.y - uTime * uFallSpeed + 110.0, 110.0);
+        p.z = mod(p.z + sin(uTime * 0.9 + aPhase) * 8.0 + 140.0, 280.0) - 140.0;
+        vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+        float dist = max(12.0, -mvPos.z);
+        gl_PointSize = clamp(uSize * (160.0 / dist), 1.8, 13.0);
+        vAlpha = smoothstep(0.0, 12.0, p.y) * smoothstep(110.0, 82.0, p.y) * (0.45 + 0.35 * sin(uTime * 2.4 + aPhase));
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      varying float vAlpha;
+      void main() {
+        vec2 d = gl_PointCoord - vec2(0.5);
+        float r = dot(d, d);
+        if (r > 0.25) discard;
+        float soft = pow(max(0.0, 1.0 - r * 4.0), 1.8);
+        gl_FragColor = vec4(uColor, soft * vAlpha);
+      }
+    `,
+  });
+
+  const points = new THREE.Points(geom, mat);
+  points.position.set(anchorX, anchorY, anchorZ);
+  points.frustumCulled = false;
+  return {
+    points,
+    update(simTime, center) {
+      mat.uniforms.uTime.value = simTime;
+      if (center) points.position.set(center.x, Math.max(2, center.y - 24), center.z);
+    },
+  };
+}

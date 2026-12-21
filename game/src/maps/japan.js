@@ -112,14 +112,24 @@ export function buildJapanBayWorld(mats, preset, rng, helpers) {
     fujiG,
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0, flatShading: true, envMapIntensity: 0.18 })
   ));
-  // Subtle translucent lenticular cap cloud hovering gracefully above Mt. Fuji's summit
-  const capCloud = new THREE.Mesh(
-    new THREE.SphereGeometry(78, 16, 10),
-    new THREE.MeshBasicMaterial({ color: '#fff2ea', transparent: true, opacity: 0.42, depthWrite: false })
-  );
-  capCloud.scale.set(1.45, 0.16, 1.15);
-  capCloud.position.set(-14, 312, 12);
-  fujiGroup.add(capCloud);
+  // Multi-layered soft Ghibli lenticular cloud halo (`kasagumo`) — replaces flat grey saucer disc!
+  const kasagumoGroup = new THREE.Group();
+  const kCloudMatA = new THREE.MeshBasicMaterial({ color: '#fff3ec', transparent: true, opacity: 0.36, depthWrite: false });
+  const kCloudMatB = new THREE.MeshBasicMaterial({ color: '#ffd9d2', transparent: true, opacity: 0.24, depthWrite: false });
+  for (const [ox, oy, oz, sx, sy, sz, isWarm] of [
+    [-12, 314, 14, 86, 13, 62, false],
+    [18, 318, 8, 74, 11, 56, true],
+    [-42, 308, 22, 58, 9, 44, false],
+    [46, 309, 16, 54, 9, 42, true],
+    [-8, 326, 4, 48, 10, 38, false],
+    [8, 302, -4, 92, 8, 66, true],
+  ]) {
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), isWarm ? kCloudMatB : kCloudMatA);
+    puff.scale.set(sx, sy, sz);
+    puff.position.set(ox, oy, oz);
+    kasagumoGroup.add(puff);
+  }
+  fujiGroup.add(kasagumoGroup);
   group.add(fujiGroup);
 
   // ── 2. Giant Floating Miyajima O-Torii Gate in Calm Open Bay (u = -2, v = +186) ──
@@ -601,28 +611,63 @@ export function buildJapanBayWorld(mats, preset, rng, helpers) {
   viaduct.add(train);
   group.add(viaduct);
 
-  // ── 8. Instanced Pink Sakura Blossom Trees & Japanese Cedar (Sugi) with Strict Clearance Guard ──
+  // ── 8. Dense Kyoto Hillside Dressing: Senbon Torii Tunnel, Minka Farmhouses, Sakura & Sugi Forests ──
+  // Fushimi-style Vermilion Senbon Torii shrine gate tunnel climbing the sparse West Kyoto hillside!
+  const senbonPosts = [];
+  const senbonBeams = [];
+  for (let ti = 0; ti < 16; ti++) {
+    const tu = -102 + ti * 1.4;
+    const tv = 82 - ti * 8.2;
+    const wp = runwayLocalToWorld(tu, tv);
+    const wy = Math.max(TERRA_Y, getTerrainHeight(wp.x, wp.z, 'japan') - 0.6);
+    for (const ps of [-2.3, 2.3]) {
+      const pp = runwayLocalToWorld(tu + ps, tv);
+      senbonPosts.push({ x: pp.x, y: wy + 3.2, z: pp.z, ry: RUNWAY.headingRad, sx: 0.52, sy: 6.4, sz: 0.52 });
+    }
+    senbonBeams.push({ x: wp.x, y: wy + 6.4, z: wp.z, ry: RUNWAY.headingRad, sx: 6.8, sy: 0.72, sz: 0.85 });
+  }
+  group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.45, 0.55, 1, 6), matVermilion, senbonPosts));
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matVermilion, senbonBeams));
+
+  // 3 Traditional Thatched Minka Hillside Farmhouses grounded on stone plinths across West & North slopes!
+  for (const [mu, mv, mRot] of [[-124, 24, 0.25], [-118, -28, -0.18], [-34, -142, 0.12]]) {
+    const mp = runwayLocalToWorld(mu, mv);
+    const my = Math.max(TERRA_Y, getTerrainHeight(mp.x, mp.z, 'japan') - 1.2);
+    const minka = new THREE.Group();
+    minka.position.set(mp.x, my, mp.z);
+    minka.rotation.y = RUNWAY.headingRad + mRot;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(13.5, 3.0, 10.5), matIshigaki);
+    base.position.y = 1.0;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(12.2, 4.4, 9.2), matTimberDark);
+    body.position.y = 4.6;
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.8, 9.4), matShoji);
+    glow.position.y = 4.7;
+    const thatch = new THREE.Mesh(createCurvedPagodaRoofGeometry(16.2, 4.2, 5.2), new THREE.MeshStandardMaterial({ color: '#7a6346', roughness: 0.96 }));
+    thatch.position.y = 9.0;
+    minka.add(base, body, glow, thatch);
+    group.add(minka);
+  }
+
+  // Instanced Pink Sakura Blossom Trees & Deep Sugi Cedar Forest (2.2x richer across West & North ridges!)
   const sakuraTrunks = [];
   const sakuraA = [];
   const sakuraB = [];
   const sugiCrowns = [];
-  for (let i = 0; i < 85; i++) {
-    const u = (rng() - 0.5) * 240;
-    const v = -195 + rng() * 285;
+  for (let i = 0; i < 195; i++) {
+    const u = (rng() - 0.5) * 285;
+    const v = -215 + rng() * 315;
     if (Math.abs(u) < 32 && v > -120 && v < 108) continue; // Keep RWY 35 & PAPI clear
-    if (footprints.some((f) => Math.abs(u - f.u) < f.hw + 7 && Math.abs(v - f.v) < f.hd + 7)) continue;
+    if (footprints.some((f) => Math.abs(u - f.u) < f.hw + 6 && Math.abs(v - f.v) < f.hd + 6)) continue;
     const wp = runwayLocalToWorld(u, v);
     const wy = getTerrainHeight(wp.x, wp.z, 'japan');
-    if (wy < 14 || wy > 56) continue;
-    const s = 0.9 + rng() * 0.72;
-    if (u > 18 || v > -30) {
-      // Pink Sakura groves framing bay shore, Pagoda, & Machiya terraces
+    if (wy < 12 || wy > 72) continue;
+    const s = 0.92 + rng() * 0.78;
+    if (u > 12 || v > -15 || i % 3 === 0) {
       sakuraTrunks.push({ x: wp.x, y: wy + 2.4 * s, z: wp.z, ry: rng() * 6.28, sx: s, sy: s, sz: s });
-      sakuraA.push({ x: wp.x, y: wy + 6.4 * s, z: wp.z, ry: rng() * 6.28, sx: 4.1 * s, sy: 2.6 * s, sz: 4.0 * s });
-      sakuraB.push({ x: wp.x + 1.6 * s, y: wy + 5.7 * s, z: wp.z - 1.3 * s, ry: rng() * 6.28, sx: 3.0 * s, sy: 2.1 * s, sz: 3.0 * s });
+      sakuraA.push({ x: wp.x, y: wy + 6.4 * s, z: wp.z, ry: rng() * 6.28, sx: 4.3 * s, sy: 2.7 * s, sz: 4.2 * s });
+      sakuraB.push({ x: wp.x + 1.6 * s, y: wy + 5.7 * s, z: wp.z - 1.3 * s, ry: rng() * 6.28, sx: 3.2 * s, sy: 2.2 * s, sz: 3.2 * s });
     } else {
-      // Deep emerald Kyoto Sugi cedar forest carpeting upper hillsides
-      sugiCrowns.push({ x: wp.x, y: wy + 6.2 * s, z: wp.z, ry: rng() * 6.28, sx: 3.2 * s, sy: 12.2 * s, sz: 3.2 * s });
+      sugiCrowns.push({ x: wp.x, y: wy + 6.8 * s, z: wp.z, ry: rng() * 6.28, sx: 3.6 * s, sy: 13.8 * s, sz: 3.6 * s });
     }
   }
   group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.42, 0.72, 5.2, 6), matTimberDark, sakuraTrunks));

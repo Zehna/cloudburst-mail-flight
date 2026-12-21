@@ -159,10 +159,10 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     }
   }
 
-  // Parabolic Suspension Cables + Backstays + REAL Vertical Suspender Hangers + Warm Cable Pearls!
-  const cableMat = new THREE.MeshBasicMaterial({ color: '#e45c32' });
-  const lampG = new THREE.SphereGeometry(0.65, 6, 6);
-  const hangerG = new THREE.CylinderGeometry(0.20, 0.20, 1.0, 4);
+  // Parabolic Suspension Cables + Backstays + Dense High-Contrast Vertical Suspenders + Bridge Traffic!
+  const cableMat = new THREE.MeshBasicMaterial({ color: '#ec6838' });
+  const lampG = new THREE.SphereGeometry(0.75, 6, 6);
+  const hangerG = new THREE.CylinderGeometry(0.32, 0.32, 1.0, 5);
   const hangerTransforms = [];
   for (const tz of [-9.6, 9.6]) {
     const mainPts = [];
@@ -171,15 +171,17 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
       const x = -64 + t * 128;
       const y = deckY + 8 + Math.pow((t - 0.5) * 2, 2) * 59;
       mainPts.push(new THREE.Vector3(x, y, tz));
-      if (k > 0 && k < 16 && k % 2 === 0) {
+      if (k > 0 && k < 16) {
         const hLen = y - deckY;
         hangerTransforms.push({ x, y: deckY + hLen * 0.5, z: tz, sx: 1, sy: hLen, sz: 1 });
-        const pearl = new THREE.Mesh(lampG, matWinLit);
-        pearl.position.set(x, y + 0.9, tz);
-        bridge.add(pearl);
+        if (k % 2 === 0) {
+          const pearl = new THREE.Mesh(lampG, matWinLit);
+          pearl.position.set(x, y + 1.05, tz);
+          bridge.add(pearl);
+        }
       }
     }
-    bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mainPts), 20, 0.74, 6, false), cableMat));
+    bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mainPts), 24, 1.08, 6, false), cableMat));
 
     // Backstay side cables connecting towers down cleanly to West & East shoreline anchorages
     for (const dir of [-1, 1]) {
@@ -189,15 +191,26 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
         const x = dir * (64 + t * 66);
         const y = deckY + 2 + Math.pow(1 - t, 1.55) * 65;
         sidePts.push(new THREE.Vector3(x, y, tz));
-        if (k > 0 && k < 8 && k % 2 === 0) {
+        if (k > 0 && k < 8) {
           const hLen = y - deckY;
           hangerTransforms.push({ x, y: deckY + hLen * 0.5, z: tz, sx: 1, sy: hLen, sz: 1 });
         }
       }
-      bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sidePts), 12, 0.66, 6, false), cableMat));
+      bridge.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sidePts), 14, 0.96, 6, false), cableMat));
     }
   }
   bridge.add(createInstancedPropBatch(hangerG, matBridgeOrange, hangerTransforms));
+
+  // Animated flowing bridge vehicle headlights/taillights crossing the 260m Orange Span!
+  const bridgeCars = [];
+  const matTailGlow = new THREE.MeshBasicMaterial({ color: '#ff4b3a' });
+  for (let bci = 0; bci < 6; bci++) {
+    const dir = bci % 2 === 0 ? 1 : -1;
+    const dot = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 1.8), dir === 1 ? matWinLit : matTailGlow);
+    dot.position.set(0, deckY + 3.0, dir * 3.8);
+    bridge.add(dot);
+    bridgeCars.push({ mesh: dot, dir, phase: bci * 42 });
+  }
   group.add(bridge);
 
   // ── 2. Explicit Non-Overlapping Urban Parcel Grid (ZERO Overlapping Skyscrapers!) ──
@@ -496,14 +509,83 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   }
   group.add(freighter);
 
+  // ── 3c. Foreground Harbor Apron Containers, Bollards, Service Truck & Extended Skyline (Fills empty 4-debrief!) ──
+  const cStackTransforms = [
+    { u: -24, v: -62, col: '#d4482f', y: 1.5 },
+    { u: -24, v: -53, col: '#226c8c', y: 1.5 },
+    { u: -24, v: -53, col: '#e3a830', y: 4.5 },
+    { u: -24, v: -44, col: '#267c6a', y: 1.5 },
+    { u: -24, v: 78, col: '#226c8c', y: 1.5 },
+    { u: -24, v: 87, col: '#d4482f', y: 1.5 },
+    { u: -24, v: 87, col: '#e3a830', y: 4.5 },
+    { u: -24, v: 96, col: '#31445a', y: 1.5 },
+  ];
+  for (const cs of cStackTransforms) {
+    const cp = runwayLocalToWorld(cs.u, cs.v);
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(3.8, 2.9, 8.2),
+      new THREE.MeshStandardMaterial({ color: cs.col, roughness: 0.68, metalness: 0.14 })
+    );
+    box.position.set(cp.x, CITY_Y + cs.y, cp.z);
+    box.rotation.y = RUNWAY.headingRad;
+    box.castShadow = true;
+    group.add(box);
+  }
+  // Yellow quay edge safety bollards along the West Seawall (u = -28.5)
+  const bollardTransforms = [];
+  for (let bv = -102; bv <= 108; bv += 16) {
+    const bp = runwayLocalToWorld(-28.4, bv);
+    bollardTransforms.push({ x: bp.x, y: CITY_Y + 0.9, z: bp.z, sx: 0.55, sy: 1.8, sz: 0.55 });
+  }
+  group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.45, 0.55, 1, 8), matCraneYellow, bollardTransforms));
+
+  // Airport ground service baggage/fuel truck parked cleanly west of parked Albatross C-9!
+  const truckPos = runwayLocalToWorld(-21, 56);
+  const truck = new THREE.Group();
+  truck.position.set(truckPos.x, CITY_Y + 0.15, truckPos.z);
+  truck.rotation.y = RUNWAY.headingRad + 0.25;
+  const tCab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.1, 2.8), matCraneYellow);
+  tCab.position.set(0, 1.35, -1.8);
+  const tBed = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 4.4), matSnowRoof);
+  tBed.position.set(0, 1.45, 1.8);
+  const tHeadL = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), matWinLit);
+  tHeadL.position.set(-0.78, 1.0, -3.25);
+  const tHeadR = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), matWinLit);
+  tHeadR.position.set(0.78, 1.0, -3.25);
+  truck.add(tCab, tBed, tHeadL, tHeadR);
+  group.add(truck);
+
+  // Extended Outer East Midtown Skyline Ring (8 receding lit towers so metropolis feels vast!)
+  const outerSkyline = [];
+  for (let oi = 0; oi < 8; oi++) {
+    const ou = 196 + (oi % 2) * 32;
+    const ov = -96 + Math.floor(oi / 2) * 46;
+    const oh = 44 + ((oi * 19) % 42);
+    const op = runwayLocalToWorld(ou, ov);
+    outerSkyline.push({ x: op.x, y: CITY_Y + oh * 0.5, z: op.z, ry: RUNWAY.headingRad, sx: 18, sy: oh, sz: 18 });
+  }
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matCityBlock, outerSkyline));
+
+  // Soft low mist bands drifting lazily above the sapphire Fjord channel beneath the bridge
+  const fjordMist = new THREE.Mesh(
+    new THREE.PlaneGeometry(180, 340),
+    new THREE.MeshBasicMaterial({ color: '#c8dce8', transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide })
+  );
+  const mistPos = runwayLocalToWorld(-118, -165);
+  fjordMist.rotation.x = -Math.PI * 0.5;
+  fjordMist.rotation.z = -RUNWAY.headingRad;
+  fjordMist.position.set(mistPos.x, WATER_LEVEL + 6.5, mistPos.z);
+  group.add(fjordMist);
+
   // ── 4. High-Resolution Sculpted Glaciated Alpine Fjord Massifs + Glacial Cliff Waterfall ──
   function makeGlacialMassif(radius, height, seed) {
-    const g = new THREE.CylinderGeometry(radius * 0.06, radius, height, 22, 8);
+    const g = new THREE.CylinderGeometry(radius * 0.05, radius, height, 28, 10);
     const p = g.attributes.position;
     const cols = new Float32Array(p.count * 3);
-    const cPineBase = new THREE.Color('#28433d').lerp(new THREE.Color(preset.fogColor), 0.22);
-    const cGranite = new THREE.Color('#475566').lerp(new THREE.Color(preset.fogColor), 0.18);
-    const cSnow = new THREE.Color('#f7f5f2').lerp(new THREE.Color(preset.sunColor), 0.14);
+    const cPineBase = new THREE.Color('#223c36').lerp(new THREE.Color(preset.fogColor), 0.18);
+    const cGranite = new THREE.Color('#3f4c5d').lerp(new THREE.Color(preset.fogColor), 0.14);
+    const cDarkSlate = new THREE.Color('#2d3746');
+    const cSnow = new THREE.Color('#f7f9fc').lerp(new THREE.Color(preset.sunColor), 0.12);
     const tmp = new THREE.Color();
 
     for (let i = 0; i < p.count; i++) {
@@ -512,23 +594,27 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
       const vz = p.getZ(i);
       const hNorm = (vy + height * 0.5) / height;
       const ang = Math.atan2(vz, vx);
-      // Multi-octave organic alpine ridgelines (zero stiff 7-sided cone pyramids!)
-      const ridge =
-        Math.sin(ang * 3.0 + seed) * 0.20 +
-        Math.cos(ang * 5.0 - seed * 1.4) * 0.13 +
-        Math.sin(ang * 9.0 + hNorm * 5.0) * 0.06;
-      const concavity = 1.0 - Math.sin(hNorm * Math.PI) * 0.14;
+      // Sharp serrated alpine ridges (triangular angular folding instead of blobby smooth sine bumps!)
+      const r1 = 1.0 - Math.abs(Math.sin(ang * 3.0 + seed));
+      const r2 = 1.0 - Math.abs(Math.cos(ang * 6.0 - seed * 1.7));
+      const r3 = Math.sin(ang * 11.0 + hNorm * 8.0) * 0.05;
+      const serrate = (r1 * 0.28 + r2 * 0.14 + r3);
+      const concavity = 1.0 - Math.sin(hNorm * Math.PI) * 0.22;
       p.setXYZ(
         i,
-        vx * (1 + ridge * (1 - hNorm * 0.3)) * concavity,
-        vy + Math.sin(ang * 4.0 + seed) * height * 0.055 * hNorm,
-        vz * (1 - ridge * 0.55) * concavity
+        vx * (0.92 + serrate * (1.15 - hNorm * 0.35)) * concavity,
+        vy + (r1 * 0.12 + r2 * 0.06) * height * hNorm,
+        vz * (0.92 + serrate * 0.65) * concavity
       );
 
-      const snowLine = 0.48 + Math.sin(ang * 5.0 + seed) * 0.11 + Math.cos(ang * 11.0) * 0.05;
-      if (hNorm > snowLine) tmp.copy(cGranite).lerp(cSnow, Math.min(1, (hNorm - snowLine) / 0.15));
-      else if (hNorm < 0.25) tmp.copy(cPineBase).lerp(cGranite, hNorm / 0.25);
-      else tmp.copy(cGranite);
+      const snowLine = 0.42 + r1 * 0.16 - r2 * 0.10;
+      if (hNorm > snowLine) {
+        tmp.copy(cGranite).lerp(cSnow, Math.min(1, (hNorm - snowLine) / 0.12));
+      } else if (hNorm < 0.24) {
+        tmp.copy(cPineBase).lerp(cDarkSlate, hNorm / 0.24);
+      } else {
+        tmp.copy(cDarkSlate).lerp(cGranite, r2);
+      }
       cols[i * 3] = tmp.r;
       cols[i * 3 + 1] = tmp.g;
       cols[i * 3 + 2] = tmp.b;
@@ -537,16 +623,17 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     g.computeVertexNormals();
     return new THREE.Mesh(
       g,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0, flatShading: true, envMapIntensity: 0.20 })
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.0, flatShading: true, envMapIntensity: 0.22 })
     );
   }
 
   // Positioned cleanly behind the West Fjord wall & northern fjord headlands (never clipping the bridge!)
   const massifSpecs = [
     { u: -345, v: -365, r: 245, h: 270, seed: 0.8 },
-    { u: -85, v: -560, r: 295, h: 315, seed: 2.1 },
-    { u: 245, v: -540, r: 265, h: 280, seed: 3.7 },
-    { u: -380, v: -85, r: 215, h: 235, seed: 5.2 },
+    { u: -85, v: -560, r: 295, h: 325, seed: 2.1 },
+    { u: 245, v: -540, r: 265, h: 290, seed: 3.7 },
+    { u: -380, v: -85, r: 215, h: 245, seed: 5.2 },
+    { u: 68, v: -620, r: 240, h: 260, seed: 1.4 },
   ];
   for (const ms of massifSpecs) {
     const wp = runwayLocalToWorld(ms.u, ms.v);
@@ -705,6 +792,13 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
     // Cable-car gondola cabin gliding smoothly up & down the Alpine Fjord traction wire
     const gt = 0.5 + Math.sin(simTime * 0.32) * 0.36;
     gondolaCab.position.set(-gt * 90, 4.2 + gt * 66, 2.4);
+    // Flowing traffic headlights across the 260m Orange Suspension Bridge
+    for (const bc of bridgeCars) {
+      const span = 248;
+      const offset = (simTime * 22 + bc.phase) % span;
+      bc.mesh.position.x = bc.dir === 1 ? (-124 + offset) : (124 - offset);
+    }
+    fjordMist.position.y = WATER_LEVEL + 6.5 + Math.sin(simTime * 0.45) * 1.4;
   }
 
   return { group, colliders, footprints, update };

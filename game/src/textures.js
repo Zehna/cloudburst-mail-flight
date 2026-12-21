@@ -779,19 +779,38 @@ export function createHaussmannFacadeTextures() {
       bCtx.fillStyle = '#464646';
       bCtx.fillRect(fx - 3, fy - 3, ww + 6, wh + 6);
 
-      // Deterministic warm lit vs cool dusk-reflected window interiors
-      const lit = ((r * 7 + c * 13 + 3) % 5) !== 0;
-      ctx.fillStyle = lit ? '#ffcf76' : '#35485e';
+      // Deterministic warm lit vs cool dusk-reflected window interiors (~50% varied occupancy, never uniform yellow grid!)
+      const hash = ((r * 19 + c * 37 + r * c * 11 + 5) % 12);
+      const isBright = hash < 3;
+      const isAmber = hash >= 3 && hash < 6;
+      const lit = isBright || isAmber;
+      if (isBright) {
+        ctx.fillStyle = '#ffd588';
+      } else if (isAmber) {
+        ctx.fillStyle = '#d49a5a';
+      } else {
+        ctx.fillStyle = hash % 2 === 0 ? '#2f4054' : '#3d4d61';
+      }
       ctx.fillRect(fx, fy, ww, wh);
       if (lit) {
         const wg = eCtx.createLinearGradient(fx, fy, fx, fy + wh);
-        wg.addColorStop(0, '#ffcb6b');
-        wg.addColorStop(1, '#e8963e');
+        wg.addColorStop(0, isBright ? '#ffcb6b' : '#b87638');
+        wg.addColorStop(1, isBright ? '#d88836' : '#7a4924');
         eCtx.fillStyle = wg;
         eCtx.fillRect(fx + 3, fy + 3, ww - 6, wh - 6);
+        // Subtle interior curtain/drape edge shading for authentic Parisian apartment depth
+        ctx.fillStyle = 'rgba(72, 46, 26, 0.28)';
+        ctx.fillRect(fx, fy, 10, wh);
+        ctx.fillRect(fx + ww - 10, fy, 10, wh);
+      } else {
+        // Cool sky-reflection diagonal glint across unlit dusk glazing
+        ctx.fillStyle = 'rgba(175, 200, 224, 0.16)';
+        ctx.fillRect(fx + 6, fy + 6, ww * 0.34, wh - 16);
       }
 
-      // Dark wooden French casement mullions
+      // Dark wooden French casement mullions + subtle carved limestone pediment cap
+      ctx.fillStyle = '#dfd1b8';
+      ctx.fillRect(fx - 7, fy - 11, ww + 14, 6);
       ctx.fillStyle = '#3d342d';
       ctx.fillRect(fx + ww * 0.5 - 2, fy, 4, wh);
       ctx.fillRect(fx, fy + wh * 0.36, ww, 3);
@@ -802,10 +821,10 @@ export function createHaussmannFacadeTextures() {
       eCtx.fillRect(fx, fy + wh * 0.68, ww, 3);
 
       // Ornate dark wrought-iron balcony railing across lower third
-      ctx.fillStyle = '#232830';
-      ctx.fillRect(fx - 8, fy + wh - 24, ww + 16, 4);
-      ctx.fillRect(fx - 8, fy + wh - 4, ww + 16, 4);
-      for (let bx = fx - 4; bx <= fx + ww + 4; bx += 9) {
+      ctx.fillStyle = '#20252c';
+      ctx.fillRect(fx - 10, fy + wh - 24, ww + 20, 4);
+      ctx.fillRect(fx - 10, fy + wh - 4, ww + 20, 5);
+      for (let bx = fx - 6; bx <= fx + ww + 6; bx += 9) {
         ctx.fillRect(bx, fy + wh - 24, 2, 22);
       }
     }
@@ -828,6 +847,22 @@ export function createHaussmannFacadeTextures() {
     ctx.fillRect(fx - 4, fy - 4, ww + 8, 15);
     eCtx.fillStyle = '#000000';
     eCtx.fillRect(fx - 4, fy - 4, ww + 8, 15);
+  }
+
+  // Crisp weathered limestone corner quoins + plaster micro-grit
+  for (let y = 0; y < H; y += 36) {
+    ctx.fillStyle = 'rgba(255, 248, 232, 0.24)';
+    ctx.fillRect(0, y, 12, 20);
+    ctx.fillRect(W - 12, y, 12, 20);
+    bCtx.fillStyle = '#cfcfcf';
+    bCtx.fillRect(0, y, 12, 20);
+    bCtx.fillRect(W - 12, y, 12, 20);
+  }
+  for (let i = 0; i < 420; i++) {
+    const gx = (i * 97) % W;
+    const gy = (i * 151) % H;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(92,76,58,0.08)' : 'rgba(255,248,236,0.08)';
+    ctx.fillRect(gx, gy, 3, 3);
   }
 
   return {
@@ -889,16 +924,22 @@ export function createArtDecoFacadeTextures() {
       const wy = ry + 16;
       const ww = colW - 21;
       const wh = rowH - 20;
-      const hash = ((r * 31 + c * 17 + r * c * 5) % 11);
-      const isWarmLit = hash < 6;
+      const hash = ((r * 31 + c * 17 + r * c * 5) % 15);
+      const isWarmLit = hash < 5;
       const isBrightLit = hash < 2;
+      const isCoolOffice = hash === 6;
       if (isWarmLit) {
-        ctx.fillStyle = isBrightLit ? '#ffe6a3' : '#f2bd6b';
+        ctx.fillStyle = isBrightLit ? '#ffe6a3' : '#cf9652';
         ctx.fillRect(wx, wy, ww, wh);
-        eCtx.fillStyle = isBrightLit ? '#ffdf8c' : '#d99842';
+        eCtx.fillStyle = isBrightLit ? '#ffdc80' : '#9c6c34';
         eCtx.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+      } else if (isCoolOffice) {
+        ctx.fillStyle = '#4e7898';
+        ctx.fillRect(wx, wy, ww, wh);
+        eCtx.fillStyle = '#264660';
+        eCtx.fillRect(wx + 3, wy + 3, ww - 6, wh - 6);
       } else {
-        ctx.fillStyle = '#1f2e40';
+        ctx.fillStyle = '#1b2838';
         ctx.fillRect(wx, wy, ww, wh);
       }
       bCtx.fillStyle = '#2a2a2a';

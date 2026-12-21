@@ -121,3 +121,38 @@ export function readPerfBudget(renderer) {
     withinBudget: (r.calls || 0) <= 120,
   };
 }
+
+/**
+ * Shared Geometry & Material Deduplication Cache (reduces WebGL program & VBO swaps).
+ */
+export function createResourceCache() {
+  const geometries = new Map();
+  const materials = new Map();
+
+  function getGeometry(key, factory) {
+    let g = geometries.get(key);
+    if (!g) {
+      g = factory();
+      geometries.set(key, g);
+    }
+    return g;
+  }
+
+  function getMaterial(key, factory) {
+    let m = materials.get(key);
+    if (!m) {
+      m = factory();
+      materials.set(key, m);
+    }
+    return m;
+  }
+
+  function dispose() {
+    for (const g of geometries.values()) g.dispose();
+    for (const m of materials.values()) m.dispose();
+    geometries.clear();
+    materials.clear();
+  }
+
+  return { getGeometry, getMaterial, dispose, counts: () => ({ geometries: geometries.size, materials: materials.size }) };
+}

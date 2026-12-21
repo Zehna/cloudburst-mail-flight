@@ -15,6 +15,7 @@ import {
   createTerrainGrainTextures,
 } from './textures.js';
 import {
+  createAmbientParticles,
   createCloudMaterial,
   createKelvinWakeMaterial,
   createOceanMaterial,
@@ -185,20 +186,21 @@ export function getTerrainHeight(x, z, mapOverride = null) {
       h += smoothstep(235, 420, u) * (58 + ridge * 64);
     }
 
-    // Towering West Glaciated Alpine Fjord Wall rising steeply out of deep fjord water (u < -202)
-    if (u < -184) {
-      const cliffRise = smoothstep(-184, -258, u);
-      const ridgeNoise = fbm2D(x * 0.0052 + 4.1, z * 0.0052 - 2.3, 4, 83);
-      const crag = 1.0 - Math.abs(ridgeNoise * 2.0 - 1.0);
-      const westH = lerp(-7.5, 138 + crag * 125, cliffRise);
+    // Towering West Glaciated Alpine Fjord Wall rising crisply behind dam & bridge (u < -220)
+    if (u < -206) {
+      const cliffRise = smoothstep(-206, -285, u);
+      const ridgeNoise = fbm2D(x * 0.0082 + 4.1, z * 0.0082 - 2.3, 4, 83);
+      const crag = Math.pow(1.0 - Math.abs(ridgeNoise * 2.0 - 1.0), 1.45);
+      const westH = lerp(-7.5, 92 + crag * 125, cliffRise);
       if (westH > h) h = westH;
     }
 
-    // Distant Northern Fjord Headland cleanly past the 260m Orange Bridge (v < -345) so bridge stands over open fjord!
-    if (v < -345) {
-      const northRise = smoothstep(-345, -485, v);
-      const nNoise = fbm2D(x * 0.0048, z * 0.0048, 4, 107);
-      const northH = lerp(-7.5, 115 + nNoise * 130, northRise);
+    // Distant Northern Fjord Headland pushed far back behind Orange Bridge (v < -430) so sharp Alpine peaks shine cleanly!
+    if (v < -430) {
+      const northRise = smoothstep(-430, -565, v);
+      const nNoise = fbm2D(x * 0.0075, z * 0.0075, 4, 107);
+      const nCrag = Math.pow(1.0 - Math.abs(nNoise * 2.0 - 1.0), 1.35);
+      const northH = lerp(-7.5, 98 + nCrag * 135, northRise);
       if (northH > h) h = northH;
     }
     return h;
@@ -511,7 +513,7 @@ function buildEcosystem(rng, mats, cottagePositions) {
   const grassSpots = [];
 
   for (const isl of ISLAND_SPECS) {
-    const count = isl.plateau ? 78 : 48;
+    const count = isl.plateau ? 92 : 62;
     for (let i = 0; i < count; i++) {
       const ang = rng() * Math.PI * 2;
       const rad = 0.20 + rng() * 0.80;
@@ -655,30 +657,39 @@ function buildBeaconBluffStructures(mats, isTropics = true) {
   taxiMesh.receiveShadow = true;
   rwGroup.add(taxiMesh);
 
-  // Runway Beacons & Emissive Glow Halos
+  // Compact Low-Profile Hooded Runway Edge Lights + Soft Additive Glow Halos (No oversized white dots!)
   const glowTex = createSoftParticleTexture();
-  const haloGeom = new THREE.PlaneGeometry(4.4, 4.4);
+  const haloGeom = new THREE.PlaneGeometry(3.2, 3.2);
   const haloSprites = [];
-  const matBulbW = new THREE.MeshBasicMaterial({ color: '#fff3d4' });
+  const matBulbW = new THREE.MeshBasicMaterial({ color: '#ffefc8' });
   const matBulbG = new THREE.MeshBasicMaterial({ color: '#4ff59a' });
-  const bulbGeom = new THREE.SphereGeometry(0.60, 8, 8);
+  const bulbGeom = new THREE.SphereGeometry(0.28, 7, 7);
+  const hoodGeom = new THREE.CylinderGeometry(0.32, 0.44, 0.42, 6);
   for (let i = -5; i <= 5; i++) {
     const zPos = (i / 5) * (RUNWAY.length * 0.46);
     const isThresh = Math.abs(i) === 5;
     for (const side of [-1, 1]) {
       const bx = side * (RUNWAY.width * 0.5 + 1.4);
+      const hood = new THREE.Mesh(hoodGeom, mats.iron);
+      hood.position.set(bx, 0.22, zPos);
+      rwGroup.add(hood);
       const bulb = new THREE.Mesh(bulbGeom, isThresh ? matBulbG : matBulbW);
-      bulb.position.set(bx, 0.75, zPos);
+      bulb.position.set(bx, 0.52, zPos);
       rwGroup.add(bulb);
-      if (isThresh) {
-        const halo = new THREE.Mesh(
-          haloGeom,
-          new THREE.MeshBasicMaterial({ map: glowTex, color: '#58ffaa', transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false })
-        );
-        halo.position.set(bx, 0.95, zPos);
-        rwGroup.add(halo);
-        haloSprites.push(halo);
-      }
+      const halo = new THREE.Mesh(
+        haloGeom,
+        new THREE.MeshBasicMaterial({
+          map: glowTex,
+          color: isThresh ? '#58ffaa' : '#ffd98e',
+          transparent: true,
+          opacity: isThresh ? 0.56 : 0.30,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      halo.position.set(bx, 0.65, zPos);
+      rwGroup.add(halo);
+      haloSprites.push(halo);
     }
   }
 
@@ -806,6 +817,37 @@ function buildBeaconBluffStructures(mats, isTropics = true) {
         cottagePositions.push(wp);
       }
     });
+
+    // Outer Archipelago Hillside Settlements on flanking Amber Spire (right) & Sunfin Atoll (left) so 1-cover-chase feels lived-in!
+    const outerSpots = [
+      { x: 356, z: -32, rot: -1.1, s: 1.02 },
+      { x: 372, z: -68, rot: -0.7, s: 0.94 },
+      { x: -182, z: -42, rot: 0.65, s: 0.98 },
+      { x: -206, z: -76, rot: 0.42, s: 0.92 },
+    ];
+    outerSpots.forEach((os, idx) => {
+      const wy = getTerrainHeight(os.x, os.z, 'tropics');
+      if (wy > 5) {
+        const c = buildTerracottaCottageAsset(os.s, mats, idx + 5);
+        c.position.set(os.x, wy - 1.1, os.z);
+        c.rotation.y = os.rot;
+        group.add(c);
+      }
+    });
+    // Old Stone Coastal Watchtower crowning Sunfin Atoll left ridge!
+    const wtY = getTerrainHeight(-216, -54, 'tropics');
+    if (wtY > 10) {
+      const wt = new THREE.Group();
+      wt.position.set(-216, wtY - 1.5, -54);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.4, 15, 8), mats.cliff);
+      shaft.position.y = 7.5;
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(4.4, 3.8, 8), mats.roofTerra);
+      cap.position.y = 16.5;
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 8), mats.warmGlow);
+      beacon.position.y = 14.2;
+      wt.add(shaft, cap, beacon);
+      group.add(wt);
+    }
   }
 
   // Harbor Pier + Cargo Crates + Fuel Buoy + Over-Water Stilt Coral Bungalows (Tropics only!)
@@ -1092,7 +1134,7 @@ export function buildWorld(scene, preset, sortie, seed = 1, mapId = 'tropics') {
     ? ISLAND_SPECS
     : Array.from({ length: 8 }, () => ({ x: 99999, z: 99999, rx: 1, rz: 1 }));
   const oceanMat = createOceanMaterial(oceanIslands, preset);
-  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(5200, 5200, 72, 72), oceanMat);
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(5200, 5200, 56, 56), oceanMat);
   ocean.rotation.x = -Math.PI * 0.5;
   ocean.position.y = WATER_LEVEL;
   root.add(ocean);
@@ -1190,6 +1232,10 @@ export function buildWorld(scene, preset, sortie, seed = 1, mapId = 'tropics') {
   });
   root.add(jigsawStreamer.group);
 
+  // Single-draw-call GPU ambient particle field (Sakura petals, Paris twilight gold, Fjord snow, Tropics motes)
+  const ambientParticles = createAmbientParticles(mapId, RUNWAY.x, RUNWAY.elevation, RUNWAY.z, seed);
+  root.add(ambientParticles.points);
+
   // Articulated 9-Bird Coastal Seagull Flock soaring across every coastal theater!
   const seagullFlock = buildSeagullFlock(9);
   seagullFlock.group.position.set(62, 0, -105);
@@ -1263,6 +1309,7 @@ export function buildWorld(scene, preset, sortie, seed = 1, mapId = 'tropics') {
       if (dolphinPod) dolphinPod.update(timeSec);
       if (regionalWorld) regionalWorld.update(timeSec);
       if (jigsawStreamer && camera) jigsawStreamer.update(camera.position.x, camera.position.z);
+      if (ambientParticles) ambientParticles.update(timeSec, camera?.position);
       seagullFlock.update(timeSec);
 
       if (structures.radioLamp) {

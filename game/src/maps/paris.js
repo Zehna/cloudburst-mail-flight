@@ -225,64 +225,87 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
   group.add(eiffel);
   colliders.push({ label: 'Eiffel Tower', type: 'cylinder', x: eiffelPos.x, z: eiffelPos.z, yMin: CITY_Y, yMax: CITY_Y + TOWER_H + 14, radius: 14.5 });
 
-  // ── 2. Arc de Triomphe on its own Place Charles de Gaulle Circular Cobblestone Roundabout ──
+  // ── 2. Monumental Arc de Triomphe on Place Charles de Gaulle (Crisp Recessed Vault + Relief Ribs + Tricolor Banner!) ──
   const arcU = -58;
   const arcV = -56;
   const arcPos = runwayLocalToWorld(arcU, arcV);
   const arc = new THREE.Group();
   arc.position.set(arcPos.x, CITY_Y, arcPos.z);
   arc.rotation.y = RUNWAY.headingRad;
-  registerFootprint('Arc de Triomphe', arcU, arcV, 24, 24);
+  arc.scale.setScalar(1.18); // monumental silhouette cleanly visible above Haussmann cornice!
+  registerFootprint('Arc de Triomphe', arcU, arcV, 25, 25);
 
-  // Raised circular cobblestone roundabout plinth (r = 22m)
-  const roundabout = new THREE.Mesh(new THREE.CylinderGeometry(22.5, 23.2, 0.65, 28), matLimestoneTrim);
+  const roundabout = new THREE.Mesh(new THREE.CylinderGeometry(20.5, 21.4, 0.65, 28), matLimestoneTrim);
   roundabout.position.y = 0.32;
   roundabout.receiveShadow = true;
   arc.add(roundabout);
 
+  const matVaultDark = new THREE.MeshStandardMaterial({ color: '#473f36', roughness: 0.90, metalness: 0.04, side: THREE.DoubleSide });
   for (const s of [-1, 1]) {
-    const basePlinth = new THREE.Mesh(new THREE.BoxGeometry(11.6, 3.6, 15.6), matLimestoneTrim);
+    const basePlinth = new THREE.Mesh(new THREE.BoxGeometry(11.8, 3.8, 15.8), matLimestoneTrim);
     basePlinth.position.set(s * 12.2, 2.2, 0);
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(10.6, 23.5, 14.4), matLimestone);
-    pier.position.set(s * 12.2, 15.6, 0);
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(10.6, 25.0, 14.4), matLimestone);
+    pier.position.set(s * 12.2, 16.4, 0);
     pier.castShadow = true;
-    // Proud sculptural La Marseillaise relief tablets on both front & rear (+0.26m reveal!)
+    // Proud sculptural La Marseillaise relief frames + dark recessed flank niches on front & rear
     for (const fz of [-7.38, 7.38]) {
-      const relief = new THREE.Mesh(new THREE.BoxGeometry(6.2, 10.6, 0.42), matLimestoneTrim);
-      relief.position.set(s * 12.2, 10.8, fz);
-      const med = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.36, 12), matGold);
+      const reliefFrame = new THREE.Mesh(new THREE.BoxGeometry(6.8, 11.4, 0.38), matIron);
+      reliefFrame.position.set(s * 12.2, 11.2, fz * 0.99);
+      const relief = new THREE.Mesh(new THREE.BoxGeometry(5.8, 10.2, 0.56), matLimestoneTrim);
+      relief.position.set(s * 12.2, 11.2, fz * 1.01);
+      const med = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.42, 12), matGold);
       med.rotation.x = Math.PI * 0.5;
-      med.position.set(s * 12.2, 21.8, fz);
-      arc.add(relief, med);
+      med.position.set(s * 12.2, 22.8, fz * 1.01);
+      arc.add(reliefFrame, relief, med);
     }
     arc.add(basePlinth, pier);
   }
-  // True recessed semicircular central vault arch (thetaStart = +Math.PI * 0.5 -> UPWARD!)
+  // Bold dark recessed semicircular central vault arch + deep shadow backing so opening pops from afar!
   const archVault = new THREE.Mesh(
-    new THREE.CylinderGeometry(6.9, 6.9, 14.2, 18, 1, true, Math.PI * 0.5, Math.PI),
-    matLimestoneTrim
+    new THREE.CylinderGeometry(6.9, 6.9, 14.4, 18, 1, true, Math.PI * 0.5, Math.PI),
+    matVaultDark
   );
   archVault.rotation.x = Math.PI * 0.5;
-  archVault.position.set(0, 17.5, 0);
-  arc.add(archVault);
+  archVault.position.set(0, 18.8, 0);
+  const archRingFront = new THREE.Mesh(new THREE.TorusGeometry(7.2, 0.95, 8, 22, Math.PI), matLimestoneTrim);
+  archRingFront.position.set(0, 18.8, 7.25);
+  const archRingBack = new THREE.Mesh(new THREE.TorusGeometry(7.2, 0.95, 8, 22, Math.PI), matLimestoneTrim);
+  archRingBack.position.set(0, 18.8, -7.25);
+  arc.add(archVault, archRingFront, archRingBack);
 
-  const entablature = new THREE.Mesh(new THREE.BoxGeometry(36.0, 8.8, 15.0), matLimestone);
-  entablature.position.y = 31.2;
+  const entablature = new THREE.Mesh(new THREE.BoxGeometry(36.4, 9.2, 15.2), matLimestone);
+  entablature.position.y = 33.0;
   entablature.castShadow = true;
-  const frieze = new THREE.Mesh(new THREE.BoxGeometry(36.6, 1.5, 15.5), matGold);
-  frieze.position.y = 28.4;
-  const cornice = new THREE.Mesh(new THREE.BoxGeometry(39.0, 2.1, 17.4), matLimestoneTrim);
-  cornice.position.y = 36.2;
-  const attic = new THREE.Mesh(new THREE.BoxGeometry(34.6, 5.2, 14.0), matLimestone);
-  attic.position.y = 39.6;
+  const frieze = new THREE.Mesh(new THREE.BoxGeometry(37.2, 1.8, 15.8), matGold);
+  frieze.position.y = 29.8;
+  const shadowMold = new THREE.Mesh(new THREE.BoxGeometry(37.8, 1.0, 16.4), matIron);
+  shadowMold.position.y = 37.4;
+  const cornice = new THREE.Mesh(new THREE.BoxGeometry(39.6, 2.2, 17.8), matLimestoneTrim);
+  cornice.position.y = 38.8;
+  const attic = new THREE.Mesh(new THREE.BoxGeometry(35.0, 5.8, 14.2), matLimestone);
+  attic.position.y = 42.6;
+  const atticCap = new THREE.Mesh(new THREE.BoxGeometry(36.4, 1.1, 15.2), matIron);
+  atticCap.position.y = 45.8;
+  // Sculpted dark shields/medallions across the upper attic parapet + giant hanging French tricolor banner!
+  for (let ai = -3; ai <= 3; ai++) {
+    const shield = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.6, 0.55), ai % 2 === 0 ? matGold : matIron);
+    shield.position.set(ai * 4.4, 42.6, 7.25);
+    arc.add(shield);
+  }
+  const triBlue = new THREE.Mesh(new THREE.BoxGeometry(1.4, 13.5, 0.25), matBalloonBlue);
+  triBlue.position.set(-1.4, 19.6, 6.2);
+  const triWhite = new THREE.Mesh(new THREE.BoxGeometry(1.4, 13.5, 0.25), matAwningCream);
+  triWhite.position.set(0, 19.6, 6.2);
+  const triRed = new THREE.Mesh(new THREE.BoxGeometry(1.4, 13.5, 0.25), matAwningRed);
+  triRed.position.set(1.4, 19.6, 6.2);
   // Glowing Eternal Flame brazier centered underneath the vault
   const flameBase = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 0.7, 10), matIron);
   flameBase.position.set(0, 1.0, 0);
-  const flameGlow = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), new THREE.MeshBasicMaterial({ color: '#ffad38' }));
-  flameGlow.position.set(0, 1.65, 0);
-  arc.add(entablature, frieze, cornice, attic, flameBase, flameGlow);
+  const flameGlow = new THREE.Mesh(new THREE.SphereGeometry(0.75, 8, 8), new THREE.MeshBasicMaterial({ color: '#ffad38' }));
+  flameGlow.position.set(0, 1.8, 0);
+  arc.add(entablature, frieze, shadowMold, cornice, attic, atticCap, triBlue, triWhite, triRed, flameBase, flameGlow);
   group.add(arc);
-  colliders.push({ label: 'Arc de Triomphe', type: 'cylinder', x: arcPos.x, z: arcPos.z, yMin: CITY_Y, yMax: CITY_Y + 43, radius: 17 });
+  colliders.push({ label: 'Arc de Triomphe', type: 'cylinder', x: arcPos.x, z: arcPos.z, yMin: CITY_Y, yMax: CITY_Y + 54, radius: 19 });
 
   // ── 3. Notre-Dame de Paris Cathedral on Île de la Cité (its own stone river island in the Seine!) ──
   const ndU = -142;
@@ -350,19 +373,25 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
   // ── 4. Strict Non-Overlapping Haussmann Boulevard Streetwalls (Explicit City Block Grid!) ──
   // Every parcel cell has width=18, depth=18 separated by >= 10m cross-streets & >= 18m avenues!
   const haussParcels = [
-    // West Avenue Front Streetwall (u = -54) — cleanly leaves gap around Arc de Triomphe (v = -56)!
+    // West Avenue Front Streetwall (u = -54) — extended south to frame foreground approach!
+    { u: -54, v: 138, h: 15.6 },
+    { u: -54, v: 108, h: 16.0 },
     { u: -54, v: 78, h: 15.0 },
     { u: -54, v: 48, h: 16.2 },
     { u: -54, v: 18, h: 15.6 },
     { u: -54, v: -12, h: 16.5 },
     { u: -54, v: -102, h: 15.8 },
     // West Second Boulevard Row (u = -92)
+    { u: -92, v: 138, h: 16.4 },
+    { u: -92, v: 108, h: 15.8 },
     { u: -92, v: 78, h: 16.0 },
     { u: -92, v: 48, h: 15.4 },
     { u: -92, v: 18, h: 16.8 },
     { u: -92, v: -12, h: 15.6 },
     { u: -92, v: -102, h: 16.2 },
-    // East Avenue Front Streetwall (u = +54) — orderly aligned Haussmann facades facing Champ de Mars!
+    // East Avenue Front Streetwall (u = +54) — extended south for rich boulevard corridor!
+    { u: 54, v: 138, h: 15.8 },
+    { u: 54, v: 108, h: 16.2 },
     { u: 54, v: 78, h: 15.4 },
     { u: 54, v: 48, h: 16.4 },
     { u: 54, v: 18, h: 15.2 },
@@ -371,6 +400,8 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
     { u: 54, v: -72, h: 16.2 },
     { u: 54, v: -102, h: 15.4 },
     // East Second Boulevard Row (u = +92)
+    { u: 92, v: 138, h: 16.0 },
+    { u: 92, v: 108, h: 15.4 },
     { u: 92, v: 78, h: 16.2 },
     { u: 92, v: 48, h: 15.6 },
     { u: 92, v: 18, h: 16.6 },
@@ -384,11 +415,12 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
   const hRoofs = [];
   const hDormers = [];
   const hChimneys = [];
+  const hBalconies = [];
   const awningReds = [];
   const awningCreams = [];
   const bistroUmbrellas = [];
   const bistroTables = [];
-  const cornerKeys = new Set(['-54,18', '-54,-12', '54,18', '54,-42']);
+  const cornerKeys = new Set(['-54,18', '-54,-12', '-54,108', '54,18', '54,-42', '54,108']);
 
   for (const p of haussParcels) {
     const wp = runwayLocalToWorld(p.u, p.v);
@@ -403,6 +435,12 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
     }
     const cp = runwayLocalToWorld(p.u + 3.8, p.v - 3.6);
     hChimneys.push({ x: cp.x, y: CITY_Y + p.h + 4.3, z: cp.z, ry: RUNWAY.headingRad, sx: 1.6, sy: 2.6, sz: 1.6 });
+    // Proud 3D projecting Haussmann wrought-iron balcony rails (balcons filants) on avenue front!
+    if (Math.abs(p.u) === 54) {
+      const bRail = runwayLocalToWorld(p.u + faceSign * 9.35, p.v);
+      hBalconies.push({ x: bRail.x, y: CITY_Y + p.h * 0.42, z: bRail.z, ry: RUNWAY.headingRad, sx: 0.9, sy: 0.45, sz: 17.6 });
+      hBalconies.push({ x: bRail.x, y: CITY_Y + p.h * 0.78, z: bRail.z, ry: RUNWAY.headingRad, sx: 0.9, sy: 0.45, sz: 17.6 });
+    }
 
     // Corner Café Haussmann Rotunda Cupola Dome + Striped Red/Cream Bistro Awnings + Sidewalk Terrace (Board 3!)
     if (cornerKeys.has(`${p.u},${p.v}`)) {
@@ -438,6 +476,7 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
   group.add(createInstancedPropBatch(createMansardGeometry(), matMansard, hRoofs));
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matWarmWin, hDormers));
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), mats.roofTerra, hChimneys));
+  group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matCastIron, hBalconies));
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matAwningRed, awningReds));
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matAwningCream, awningCreams));
   group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.75, 0.75, 1, 10), matAwningCream, bistroTables));
@@ -521,13 +560,16 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matBouqGreen, bouqLids));
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matAwningCream, bouqBooks));
 
-  // ── 5. Symmetrical Clipped Parisian Chestnut Trees, Park Benches & Twin-Globe Streetlamps ──
+  // ── 5. Symmetrical Clipped Parisian Chestnut Trees, Morris Kiosks, Forecourt Bistro & Twin-Globe Lamps ──
   const treeTrunks = [];
   const treeCrowns = [];
   const parkBenches = [];
   const lampPosts = [];
   const lampGlobes = [];
-  for (let v = -96; v <= 72; v += 14) {
+  const morrisBodies = [];
+  const morrisCaps = [];
+  // Extended south approach avenue (v = -96 .. +166) fills empty foreground cobblestone cleanly!
+  for (let v = -96; v <= 166; v += 14) {
     for (const side of [-1, 1]) {
       // Keep PAPI & windsock zone cleanly clear on West runway side!
       if (side === -1 && v > 28 && v < 56) continue;
@@ -542,7 +584,6 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
 
         const lp = runwayLocalToWorld(side * 21.5, v);
         lampPosts.push({ x: lp.x, y: CITY_Y + 3.2, z: lp.z, sx: 0.24, sy: 6.4, sz: 0.24 });
-        // Twin ornate Art Nouveau glowing amber lamp globes per post!
         const g1 = runwayLocalToWorld(side * 21.5, v - 0.85);
         const g2 = runwayLocalToWorld(side * 21.5, v + 0.85);
         lampGlobes.push({ x: g1.x, y: CITY_Y + 6.75, z: g1.z, sx: 0.56, sy: 0.68, sz: 0.56 });
@@ -550,11 +591,54 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
       }
     }
   }
+  // Formal raised granite curb strips + manicured green grass median bands extending foreground south apron!
+  for (const side of [-1, 1]) {
+    const extPos = runwayLocalToWorld(side * 28, 134);
+    const extCurb = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.36, 54), matLimestoneTrim);
+    extCurb.position.set(extPos.x, CITY_Y + 0.14, extPos.z);
+    extCurb.rotation.y = RUNWAY.headingRad;
+    const extLawn = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.40, 52), matParterre);
+    extLawn.position.set(extPos.x, CITY_Y + 0.16, extPos.z);
+    extLawn.rotation.y = RUNWAY.headingRad;
+    group.add(extCurb, extLawn);
+
+    // Classic dark-green cylindrical Morris poster columns (Colonnes Morris) framing foreground boulevard!
+    for (const mv of [122, 150]) {
+      const mp = runwayLocalToWorld(side * 38.5, mv);
+      morrisBodies.push({ x: mp.x, y: CITY_Y + 2.4, z: mp.z, sx: 1.5, sy: 4.8, sz: 1.5 });
+      morrisCaps.push({ x: mp.x, y: CITY_Y + 5.5, z: mp.z, sx: 2.0, sy: 1.8, sz: 2.0 });
+    }
+  }
   group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.35, 0.52, 1.0, 6), mats.wood, treeTrunks));
   group.add(createInstancedPropBatch(new THREE.IcosahedronGeometry(1, 1), mats.foliage[0], treeCrowns, { castShadow: true }));
   group.add(createInstancedPropBatch(new THREE.BoxGeometry(1, 1, 1), matBouqGreen, parkBenches));
   group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.6, 1.0, 1.0, 6), matCastIron, lampPosts));
   group.add(createInstancedPropBatch(new THREE.SphereGeometry(1, 8, 8), matWarmWin, lampGlobes));
+  group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.62, 0.68, 1.0, 10), matBouqGreen, morrisBodies));
+  group.add(createInstancedPropBatch(new THREE.ConeGeometry(0.75, 1.0, 10), matBouqGreen, morrisCaps));
+
+  // Animated vintage cream & navy Parisian boulevard sedans with glowing headlights along u = ±41!
+  const carGroupList = [];
+  const matCarCream = new THREE.MeshStandardMaterial({ color: '#f2e8cf', roughness: 0.38, metalness: 0.24 });
+  const matCarNavy = new THREE.MeshStandardMaterial({ color: '#274263', roughness: 0.36, metalness: 0.32 });
+  const matTailRed = new THREE.MeshBasicMaterial({ color: '#ff4232' });
+  for (let ci = 0; ci < 6; ci++) {
+    const side = ci % 2 === 0 ? -1 : 1;
+    const car = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 4.6), ci % 3 === 0 ? matCarCream : matCarNavy);
+    body.position.y = 0.85;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.0, 2.3), matGlassVault);
+    cabin.position.set(0, 1.85, -0.2);
+    const hlL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), matWarmWin);
+    hlL.position.set(-0.72, 0.9, -2.35);
+    const hlR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), matWarmWin);
+    hlR.position.set(0.72, 0.9, -2.35);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.24, 0.14), matTailRed);
+    tl.position.set(0, 0.9, 2.35);
+    car.add(body, cabin, hlL, hlR, tl);
+    group.add(car);
+    carGroupList.push({ group: car, side, speed: side === -1 ? 15 : -15, phase: ci * 52 });
+  }
 
   // ── 6. Pont Alexandre III Ornate Single-Span Arch Bridge + Winged Gilded Pegasus Pylons ──
   const brCenter = runwayLocalToWorld(-148, -88);
@@ -719,6 +803,14 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
         b.baseZ + Math.cos(simTime * 0.19 + b.phase) * 5.2
       );
       b.group.rotation.y = simTime * 0.12 + b.phase;
+    }
+    for (const c of carGroupList) {
+      const span = 270;
+      const raw = ((simTime * Math.abs(c.speed) + c.phase) % span);
+      const cv = c.side === -1 ? (160 - raw) : (-110 + raw);
+      const cp = runwayLocalToWorld(c.side * 41, cv);
+      c.group.position.set(cp.x, CITY_Y + 0.08, cp.z);
+      c.group.rotation.y = RUNWAY.headingRad + (c.side === -1 ? 0 : Math.PI);
     }
   }
 
