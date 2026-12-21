@@ -744,7 +744,7 @@ export function buildParisSeineWorld(mats, preset, rng, helpers) {
   const matEnvelope = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.06, envMapIntensity: 0.35 });
 
   for (const bs of [
-    { u: -82, v: -168, yOff: 68, s: 1.05, phase: 0.4 },
+    { u: -34, v: -176, yOff: 80, s: 1.02, phase: 0.4 },
     { u: 96, v: -194, yOff: 78, s: 0.92, phase: 2.3 },
   ]) {
     const bp = runwayLocalToWorld(bs.u, bs.v);

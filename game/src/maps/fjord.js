@@ -539,20 +539,38 @@ export function buildMetropolisFjordWorld(mats, preset, rng, helpers) {
   }
   group.add(createInstancedPropBatch(new THREE.CylinderGeometry(0.45, 0.55, 1, 8), matCraneYellow, bollardTransforms));
 
-  // Airport ground service baggage/fuel truck parked cleanly west of parked Albatross C-9!
-  const truckPos = runwayLocalToWorld(-21, 56);
+  // Detailed airport fuel/service truck cleanly separated south of Windsock pole (u = -21, v = 66!)
+  const truckPos = runwayLocalToWorld(-21, 66);
   const truck = new THREE.Group();
   truck.position.set(truckPos.x, CITY_Y + 0.15, truckPos.z);
-  truck.rotation.y = RUNWAY.headingRad + 0.25;
-  const tCab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.1, 2.8), matCraneYellow);
-  tCab.position.set(0, 1.35, -1.8);
-  const tBed = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 4.4), matSnowRoof);
-  tBed.position.set(0, 1.45, 1.8);
-  const tHeadL = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), matWinLit);
-  tHeadL.position.set(-0.78, 1.0, -3.25);
-  const tHeadR = new THREE.Mesh(new THREE.SphereGeometry(0.26, 6, 6), matWinLit);
-  tHeadR.position.set(0.78, 1.0, -3.25);
-  truck.add(tCab, tBed, tHeadL, tHeadR);
+  truck.rotation.y = RUNWAY.headingRad;
+  const tChassis = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.55, 7.2), matSeawall);
+  tChassis.position.y = 0.65;
+  const tCab = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.85, 2.5), matCraneYellow);
+  tCab.position.set(0, 1.75, -2.0);
+  const tBed = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 4.1, 10), matSnowRoof);
+  tBed.rotation.x = Math.PI * 0.5;
+  tBed.position.set(0, 1.9, 1.4);
+  const tStripe = new THREE.Mesh(new THREE.CylinderGeometry(1.21, 1.21, 0.65, 10), matBridgeOrange);
+  tStripe.rotation.x = Math.PI * 0.5;
+  tStripe.position.set(0, 1.9, 1.4);
+  const tTailL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.16), matTailGlow);
+  tTailL.position.set(-0.78, 0.85, 3.62);
+  const tTailR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.16), matTailGlow);
+  tTailR.position.set(0.78, 0.85, 3.62);
+  const tHeadL = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), matWinLit);
+  tHeadL.position.set(-0.78, 1.15, -3.28);
+  const tHeadR = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), matWinLit);
+  tHeadR.position.set(0.78, 1.15, -3.28);
+  truck.add(tChassis, tCab, tBed, tStripe, tTailL, tTailR, tHeadL, tHeadR);
+  for (const wx of [-1.22, 1.22]) {
+    for (const wz of [-2.1, 1.9]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.36, 8), tireMat);
+      wheel.rotation.z = Math.PI * 0.5;
+      wheel.position.set(wx, 0.48, wz);
+      truck.add(wheel);
+    }
+  }
   group.add(truck);
 
   // Extended Outer East Midtown Skyline Ring (8 receding lit towers so metropolis feels vast!)
